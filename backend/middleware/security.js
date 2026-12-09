@@ -154,7 +154,7 @@ const securityHeaders = helmet({
       // api.qrserver.com renders the deposit-page UPI QR image.
       imgSrc: ["'self'", 'data:', 'blob:', 'https://api.qrserver.com'],
       // checkout.razorpay.com serves the Razorpay Checkout widget script.
-      scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+      scriptSrc: ["'self'", 'https://checkout.razorpay.com', 'https://sdk.cashfree.com'],
       // Razorpay Checkout makes XHR/fetch calls to its API + analytics hosts.
       // The split frontend (alisterbank.online) calls the API on its own
       // subdomain (api.alisterbank.online), so that origin must be allowed
@@ -165,6 +165,9 @@ const securityHeaders = helmet({
         'https://api.razorpay.com',
         'https://checkout.razorpay.com',
         'https://rzp.io',
+        'https://api.cashfree.com',
+        'https://payments.cashfree.com',
+        'https://sandbox.cashfree.com',
       ],
       // Razorpay Checkout renders its payment UI inside an iframe.
       frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://rzp.io'],

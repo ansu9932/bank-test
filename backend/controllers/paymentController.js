@@ -201,134 +201,112 @@ exports.createQR = async (req, res) => {
  * Flips the pending transaction → success and increments the account balance.
  * @returns {Promise<boolean>} true when a fresh credit was applied.
  */
-async function creditDeposit({ orderRef, paymentId, amountPaise, notes }) {
-  const paidAmount = Number(amountPaise) / 100; // amount actually paid on the rail (INR for UPI)
-  if (!paidAmount || Number.isNaN(paidAmount) || paidAmount <= 0) {
+async function creditDeposit({ orderRef, paymentId, amountPaise, notes, provider = 'razorpay' }) {
+  const paidAmount = Number(amountPaise) / 100;
+  if (!Number.isSafeInteger(Number(amountPaise)) || paidAmount <= 0) {
     logger.warn(`creditDeposit skipped — invalid amount (orderRef=${orderRef}, payment=${paymentId}).`);
     return false;
   }
 
-  // Locate the pending ledger record by orderRef (the stable correlation key).
-  let txn = orderRef
-    ? await Transaction.findOne({ where: { reference_number: orderRef } })
-    : null;
+  const reference = orderRef || paymentId;
+  if (!reference) return false;
+  const where = { reference_number: reference };
+  const existing = await Transaction.findOne({ where });
+  const cashfree = provider === 'cashfree';
+  if (cashfree && !existing) throw new Error('Cashfree order has no matching deposit');
+  if (!existing && notes?.purpose !== 'wallet_topup') return false;
 
-  // Idempotency: a second webhook delivery for an already-credited deposit.
-  if (txn && txn.status === DB_COMPLETED) {
-    logger.info(`creditDeposit skipped — orderRef ${orderRef} already completed.`);
-    return false;
-  }
+  const accountId = existing?.account_id || notes?.accountId;
+  const accountWhere = accountId ? { id: accountId } : { user_id: notes?.userId };
+  if (!accountId && !notes?.userId) return false;
 
-  // ── Determine the amount to credit to the (USD) wallet ──────────────────────
-  // UPI top-ups are minted in INR but the wallet is USD-denominated. When the
-  // pending record is tagged `depositCurrency: USD` we credit the original USD
-  // value stored on it (or carried in the webhook notes), NOT the INR paid.
-  // All other flows keep crediting the amount actually paid.
-  let creditAmount = paidAmount;
-  const isUsdDeposit =
-    (txn && txn.tags && txn.tags.depositCurrency === 'USD') ||
-    (notes && notes.usdAmount != null);
-  if (isUsdDeposit) {
-    const usd = Number((txn && txn.tags && txn.tags.usdAmount) || (notes && notes.usdAmount));
-    if (usd && !Number.isNaN(usd) && usd > 0) {
-      creditAmount = usd;
-    }
-  }
-
-  // Resolve the destination account: prefer the pending record, fall back to notes.
-  let account = null;
-  if (txn?.account_id) account = await Account.findOne({ where: { id: txn.account_id } });
-  if (!account && notes?.accountId) account = await Account.findOne({ where: { id: notes.accountId } });
-  if (!account && notes?.userId) account = await Account.findOne({ where: { user_id: notes.userId } });
-  if (!account) {
-    logger.error(`creditDeposit failed — no account resolved (orderRef=${orderRef}, payment=${paymentId}).`);
-    return false;
-  }
-
-  const t = await sequelize.transaction();
   try {
-    // Lock the account row to prevent lost updates under concurrent credits.
-    const locked = await Account.findOne({
-      where: { id: account.id },
-      transaction: t,
-      lock: t.LOCK.UPDATE,
+    const description = cashfree ? 'Funds deposited via Cashfree' : DEPOSIT_DESCRIPTION;
+    const counterparty = cashfree ? 'Cashfree Deposit' : 'UPI Instant Deposit';
+    const credit = await sequelize.transaction(async (t) => {
+      const options = { transaction: t, lock: t.LOCK.UPDATE };
+      const locked = await Account.findOne({ where: accountWhere, ...options });
+      if (!locked) throw new Error('Deposit account no longer exists');
+      // Check the current status after acquiring the account lock. A webhook
+      // and a return-page reconciliation can reach this code at the same time.
+      const txn = await Transaction.findOne({ where, ...options });
+      if (txn && (txn.account_id !== locked.id || txn.category !== 'deposit'
+          || (txn.tags?.provider || 'razorpay') !== provider)) {
+        throw new Error('Deposit order does not belong to this account and gateway');
+      }
+      if (cashfree && (!txn || txn.tags.currency !== 'INR'
+          || Math.round(Number(txn.tags.inrAmount) * 100) !== Number(amountPaise))) {
+        throw new Error('Cashfree payment does not match the stored INR quote');
+      }
+      if (txn?.status === DB_COMPLETED) return null;
+      if (txn && txn.status !== 'pending') throw new Error('Deposit is no longer pending');
+
+      const quotedUsd = Number(txn?.tags?.usdAmount || notes?.usdAmount);
+      const creditAmount = cashfree ? Number(txn.amount) : (quotedUsd > 0 ? quotedUsd : paidAmount);
+      if (!Number.isFinite(creditAmount) || creditAmount <= 0) throw new Error('Invalid deposit credit');
+      const balanceBefore = Number(locked.balance);
+      const addCredit = (balance) => (Math.round(Number(balance) * 100) + Math.round(creditAmount * 100)) / 100;
+      const balanceAfter = addCredit(balanceBefore);
+      await locked.update({
+        balance: balanceAfter,
+        available_balance: addCredit(locked.available_balance),
+      }, { transaction: t });
+
+      const changes = {
+        status: DB_COMPLETED,
+        amount: creditAmount,
+        balance_before: balanceBefore,
+        balance_after: balanceAfter,
+        description,
+        processed_at: new Date(),
+        tags: { ...(txn?.tags || {}), provider, orderRef, paymentId, paidAmount },
+      };
+      if (txn) {
+        await txn.update(changes, { transaction: t });
+      } else {
+        // Legacy Razorpay orders could have been sent before their row existed.
+        await Transaction.create({
+          ...changes,
+          account_id: locked.id,
+          reference_number: reference,
+          transaction_type: 'credit',
+          transfer_mode: 'IMPS',
+          narration: `Razorpay deposit · ${reference}`,
+          category: 'deposit',
+          from_account_name: counterparty,
+        }, { transaction: t });
+      }
+      await Notification.create({
+        user_id: locked.user_id,
+        title: `$${creditAmount.toLocaleString('en-US')} added to your account`,
+        message: `${description}. Ref: ${paymentId || reference}`,
+        type: 'transaction',
+        priority: 'high',
+      }, { transaction: t });
+      return { creditAmount, balanceAfter, userId: locked.user_id };
     });
-
-    const balanceBefore = parseFloat(locked.balance);
-    const balanceAfter = balanceBefore + creditAmount;
-
-    await locked.update({
-      balance: balanceAfter,
-      available_balance: parseFloat(locked.available_balance) + creditAmount,
-    }, { transaction: t });
-
-    const mergedTags = {
-      provider: 'razorpay',
-      orderRef: orderRef || null,
-      paymentId: paymentId || null,
-      paidAmount, // amount settled on the rail (INR for UPI top-ups)
-    };
-
-    if (txn) {
-      // pending → completed
-      await txn.update({
-        status: DB_COMPLETED,
-        amount: creditAmount,
-        balance_before: balanceBefore,
-        balance_after: balanceAfter,
-        description: DEPOSIT_DESCRIPTION,
-        processed_at: new Date(),
-        tags: { ...(txn.tags || {}), ...mergedTags },
-      }, { transaction: t });
-    } else {
-      // Fallback: no pending record existed — create the completed credit fresh.
-      txn = await Transaction.create({
-        account_id: locked.id,
-        reference_number: orderRef || paymentId,
-        transaction_type: 'credit',
-        transfer_mode: 'IMPS',
-        amount: creditAmount,
-        balance_before: balanceBefore,
-        balance_after: balanceAfter,
-        description: DEPOSIT_DESCRIPTION,
-        narration: `Razorpay UPI · ${orderRef || paymentId}`,
-        category: 'deposit',
-        status: DB_COMPLETED,
-        from_account_name: 'UPI Instant Deposit',
-        processed_at: new Date(),
-        tags: mergedTags,
-      }, { transaction: t });
-    }
-
-    await Notification.create({
-      user_id: locked.user_id,
-      title: `$${creditAmount.toLocaleString('en-US')} added to your account`,
-      message: `${DEPOSIT_DESCRIPTION}. Ref: ${paymentId || orderRef}`,
-      type: 'transaction',
-      priority: 'high',
-    }, { transaction: t });
-
-    await t.commit();
-    logger.info(`Deposit credited: $${creditAmount} → account ${locked.id} (orderRef=${orderRef}, payment=${paymentId}, paid=${paidAmount}).`);
+    if (!credit) return false;
+    const { creditAmount, balanceAfter, userId } = credit;
+    logger.info(`Deposit credited: provider=${provider} order=${reference} payment=${paymentId} amount=${creditAmount} USD`);
 
     createAuditLog({
-      userId: locked.user_id,
+      userId,
       action: 'DEPOSIT_CREDITED',
       entityType: 'Transaction',
       entityId: String(orderRef || paymentId).slice(0, 100),
       status: 'success',
-      description: `UPI deposit of $${creditAmount} credited.`,
+      description: `Deposit of $${creditAmount} credited via ${provider}.`,
     }).catch(() => {});
 
     // Transaction alert email — every successful CREDIT notifies the user.
-    User.findByPk(locked.user_id).then((u) => {
+    User.findByPk(userId).then((u) => {
       if (!u?.email) return;
       return sendTransferAlertEmail(u.email, u.first_name || 'Customer', {
         type: 'credit',
         amount: creditAmount.toFixed(2),
-        reference: orderRef || paymentId,
-        counterparty: 'UPI Instant Deposit',
-        mode: 'UPI',
+        reference,
+        counterparty,
+        mode: cashfree ? 'Cashfree' : 'UPI',
         balance: balanceAfter.toFixed(2),
         time: new Date().toLocaleString('en-US'),
       });
@@ -336,11 +314,12 @@ async function creditDeposit({ orderRef, paymentId, amountPaise, notes }) {
 
     return true;
   } catch (err) {
-    await t.rollback();
     logger.error(`creditDeposit transaction failed (orderRef=${orderRef}, payment=${paymentId}): ${err.message}`);
     throw err;
   }
 }
+
+exports.creditDeposit = creditDeposit;
 
 // ─── Webhook listener ────────────────────────────────────────────────────────
 // POST /api/payments/webhook   (public, signature-verified)

@@ -111,7 +111,7 @@ app.use(cors({
 
 // ─── Body Parsing ─────────────────────────────────────────────────────────────
 // `verify` captures the EXACT raw bytes of every JSON request into req.rawBody.
-// This is required to cryptographically validate the Razorpay webhook signature,
+// This is required to cryptographically validate gateway webhook signatures,
 // which must be computed over the unmodified request body.
 app.use(express.json({
   limit: '10mb',

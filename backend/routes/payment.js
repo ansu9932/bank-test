@@ -4,17 +4,31 @@ const verifyLimits = require('../middleware/verifyLimits');
 const paymentController = require('../controllers/paymentController');
 const payoutController = require('../controllers/payoutController');
 const depositController = require('../controllers/depositController');
+const cashfreeDepositController = require('../controllers/cashfreeDepositController');
+const cashfree = require('../utils/cashfree');
+const { error } = require('../utils/apiResponse');
 
 // ─── Public webhook ───────────────────────────────────────────────────────────
 // Razorpay → server-to-server notifications. No user auth; integrity is enforced
 // cryptographically via the x-razorpay-signature header inside the controller.
 router.post('/webhook', paymentController.webhook);
+router.post('/cashfree/webhook', cashfreeDepositController.webhook);
 
 // ─── Authenticated deposit endpoints (UPI QR top-up) ──────────────────────────
-router.post('/create-qr', protect, paymentController.createQR);
+function allowRazorpayCheckout(req, res, next) {
+  if (cashfree.enabled()) {
+    return error(res, 'Add Money has moved to Cashfree. Open alisterbank.online to continue.', 409);
+  }
+  return next();
+}
+
+router.get('/deposit-provider', protect, cashfreeDepositController.provider);
+router.post('/cashfree/orders', protect, cashfreeDepositController.create);
+router.post('/cashfree/orders/:orderRef/reconcile', protect, cashfreeDepositController.reconcile);
+router.post('/create-qr', protect, allowRazorpayCheckout, paymentController.createQR);
 router.get('/status/:orderRef', protect, paymentController.getStatus);
 // High-value Checkout deposit (Card / Net Banking) for amounts > $1L.
-router.post('/create-deposit-order', protect, depositController.createDepositOrder);
+router.post('/create-deposit-order', protect, allowRazorpayCheckout, depositController.createDepositOrder);
 
 // ─── Outgoing payouts (Opfin / RazorpayX Payroll unified API) ─────────────────
 // Real-time UPI provider lookup (debounced from the client).

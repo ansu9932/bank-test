@@ -41,6 +41,36 @@ const NETBANKING_BANKS = [
 const POLL_INTERVAL_MS = 2500;        // poll backend every 2.5s
 const SUCCESS_REDIRECT_MS = 1900;     // dwell on the checkmark before routing
 const CHECKOUT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
+const CASHFREE_ORDER_REF = /^DEP-CF-[a-f0-9]{22}$/;
+let cashfreeScript;
+
+function loadCashfreeCheckout() {
+  if (window.Cashfree) return Promise.resolve(window.Cashfree);
+  if (!cashfreeScript) {
+    cashfreeScript = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      const fail = () => {
+        clearTimeout(timeout);
+        script.remove();
+        reject(new Error('Cashfree checkout could not load. Try again.'));
+      };
+      const timeout = setTimeout(fail, 15000);
+      script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+      script.async = true;
+      script.onload = () => {
+        if (!window.Cashfree) return fail();
+        clearTimeout(timeout);
+        resolve(window.Cashfree);
+      };
+      script.onerror = fail;
+      document.head.appendChild(script);
+    }).catch((error) => {
+      cashfreeScript = undefined;
+      throw error;
+    });
+  }
+  return cashfreeScript;
+}
 
 // NOTE: browser DevTools may show `bank-transfer.php` 404s while this script is
 // active — these originate from Razorpay Checkout.js internals or a browser
@@ -86,9 +116,23 @@ export default function DepositFunds() {
   const [qrImgError, setQrImgError] = useState(false); // QR image failed to load?
   const [creditedAmount, setCreditedAmount] = useState(0);
   const [newBalance, setNewBalance] = useState(null);
+  const [provider, setProvider] = useState(null);
+  const [reconciling, setReconciling] = useState(false);
+  const [expired, setExpired] = useState(false);
 
   const pollRef = useRef(null);
   const redirectRef = useRef(null);
+  const cashfreeAttempt = useRef(null);
+  const cashfreeReturn = useRef(new URLSearchParams(window.location.search).get('cashfree_order'));
+  const cashfreeActive = provider === 'cashfree';
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/payments/deposit-provider', { signal: controller.signal })
+      .then(({ data }) => setProvider(data?.data?.provider === 'cashfree' ? 'cashfree' : 'razorpay'))
+      .catch(() => { if (!controller.signal.aborted) setProvider('razorpay'); });
+    return () => controller.abort();
+  }, []);
 
   // Ensure the account balance is loaded for the header chip.
   useEffect(() => {
@@ -152,18 +196,71 @@ export default function DepositFunds() {
   // ── Poll the backend every 2.5s until 'completed' ──────────────────────────
   const startPolling = useCallback((orderRef) => {
     stopPolling();
-    pollRef.current = setInterval(async () => {
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
       try {
         const { data } = await api.get(`/payments/status/${orderRef}`);
-        if (data?.status === 'completed') {
+        if (pollRef.current === timer && data?.status === 'completed') {
           handleCredited(data);
         }
       } catch (err) {
         // eslint-disable-next-line no-console
         console.warn('[deposit] status poll failed, retrying:', err?.message || err);
+      } finally {
+        checking = false;
       }
-    }, POLL_INTERVAL_MS);
+    };
+    const timer = setInterval(check, POLL_INTERVAL_MS);
+    pollRef.current = timer;
+    check();
   }, [handleCredited, stopPolling]);
+
+  const reconcileCashfree = useCallback(async (orderRef, signal) => {
+    setReconciling(true);
+    try {
+      const { data } = await api.post(`/payments/cashfree/orders/${orderRef}/reconcile`, {}, { signal });
+      if (signal?.aborted) return;
+      if (data?.data?.status === 'expired') {
+        setExpired(true);
+        stopPolling();
+      }
+    } catch (err) {
+      if (!signal?.aborted) toast.error(err?.response?.data?.message || 'Payment status could not be checked.');
+    } finally {
+      if (!signal?.aborted) setReconciling(false);
+    }
+  }, [stopPolling]);
+
+  useEffect(() => {
+    const orderRef = cashfreeReturn.current;
+    if (!CASHFREE_ORDER_REF.test(orderRef || '')) return undefined;
+    const controller = new AbortController();
+    setOrder({ orderRef, cashfree: true });
+    setPhase('qr');
+    startPolling(orderRef);
+    reconcileCashfree(orderRef, controller.signal);
+    return () => controller.abort();
+  }, [reconcileCashfree, startPolling]);
+
+  const startCashfree = async (paymentMethod) => {
+    const key = `${numericAmount}:${paymentMethod}`;
+    if (cashfreeAttempt.current?.key !== key) {
+      cashfreeAttempt.current = { key, id: window.crypto.randomUUID() };
+    }
+    const Cashfree = await loadCashfreeCheckout();
+    const { data } = await api.post('/payments/cashfree/orders', {
+      amount: numericAmount, paymentMethod, attemptId: cashfreeAttempt.current.id,
+    });
+    const cfg = data?.data;
+    if (!cfg?.paymentSessionId) throw new Error('Cashfree did not return a payment session.');
+    const result = await Cashfree({ mode: cfg.mode }).checkout({
+      paymentSessionId: cfg.paymentSessionId,
+      redirectTarget: '_self',
+    });
+    if (result?.error) throw new Error(result.error.message || 'Cashfree checkout could not start.');
+  };
 
   // ── ≤ $1L: generate the UPI QR ──────────────────────────────────────────────
   const handleGenerate = async () => {
@@ -171,6 +268,10 @@ export default function DepositFunds() {
     if (isHighValue) { toast.error('Maximum deposit per QR is $100,000.'); return; }
     setGenerating(true);
     try {
+      if (cashfreeActive) {
+        await startCashfree('upi');
+        return;
+      }
       const { data } = await api.post('/payments/create-qr', { amount: numericAmount });
       const payload = data?.data;
       if (!payload?.image_url || !payload?.orderRef) throw new Error('Malformed QR response');
@@ -179,7 +280,7 @@ export default function DepositFunds() {
       setPhase('qr');
       startPolling(payload.orderRef);
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Could not generate the payment QR. Please try again.';
+      const msg = err?.response?.data?.message || err?.message || 'Could not start UPI payment. Please try again.';
       toast.error(msg);
     } finally {
       setGenerating(false);
@@ -194,6 +295,11 @@ export default function DepositFunds() {
     if (numericAmount <= 0) { toast.error('Please enter a valid amount.'); return; }
     setCheckoutMethod(method);
     try {
+      if (cashfreeActive) {
+        await startCashfree(method);
+        setCheckoutMethod(null);
+        return;
+      }
       const { data } = await api.post('/payments/create-deposit-order', {
         amount: numericAmount,
         paymentMethod: method,
@@ -273,6 +379,12 @@ export default function DepositFunds() {
     setSelectedBank(null);
     setCreditedAmount(0);
     setNewBalance(null);
+    setExpired(false);
+    cashfreeAttempt.current = null;
+    if (cashfreeReturn.current) {
+      cashfreeReturn.current = null;
+      navigate('/dashboard/deposit', { replace: true });
+    }
     setAmount('');
     setPhase('form');
   };
@@ -289,7 +401,7 @@ export default function DepositFunds() {
     return parsed?.add_money === true;
   })();
 
-  if (!addMoneyEnabled) {
+  if (!addMoneyEnabled && phase === 'form') {
     return (
       <div className="w-full max-w-full" style={{ background: '#0d0e12' }}>
         <div className="max-w-2xl mx-auto px-1 py-6 sm:py-8">
@@ -400,12 +512,12 @@ export default function DepositFunds() {
                 {/* ── ≤ $1L: UPI QR generation ─────────────────────────────── */}
                 {!isHighValue && (
                   <>
-                    <button type="button" onClick={handleGenerate} disabled={generating || numericAmount <= 0}
+                    <button type="button" onClick={handleGenerate} disabled={!provider || generating || Boolean(checkoutMethod) || numericAmount <= 0}
                       className="w-full mt-7 py-4 rounded-2xl font-semibold text-sm tracking-wide uppercase text-white flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                       style={{ background: `linear-gradient(135deg, ${CRIMSON}, #850a1e)`, boxShadow: `0 0 28px ${CRIMSON}44` }}>
                       {generating
                         ? <><RiLoader4Line className="animate-spin text-lg" /> Generating…</>
-                        : <><RiQrCodeLine className="text-lg" /> Proceed · Generate Secure QR</>}
+                        : <><RiQrCodeLine className="text-lg" /> {cashfreeActive ? 'Continue with UPI' : 'Proceed · Generate Secure QR'}</>}
                     </button>
                     <div className="flex items-center justify-center gap-2 mt-5 text-slate-500 text-xs">
                       <RiShieldCheckLine style={{ color: '#ff3d52' }} />
@@ -415,7 +527,7 @@ export default function DepositFunds() {
                 )}
 
                 {/* ── > $1L: Card / Net Banking method cards ───────────────── */}
-                {isHighValue && (
+                {(isHighValue || cashfreeActive) && (
                   <motion.div
                     initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                     className="mt-7">
@@ -424,14 +536,16 @@ export default function DepositFunds() {
                       style={{ background: 'rgba(200,16,46,0.07)', borderColor: 'rgba(200,16,46,0.28)' }}>
                       <RiInformationLine className="mt-0.5 flex-shrink-0" style={{ color: '#ff8090' }} />
                       <p className="text-xs leading-relaxed" style={{ color: '#ffb3bf' }}>
-                        ℹ UPI/QR payments are capped at $100,000. Please select Card or Net Banking to complete this transaction safely.
+                        {cashfreeActive
+                          ? 'Cashfree shows the INR charge before you pay. Your account is credited in USD. Use Card or Net Banking for amounts over the ₹100,000 UPI limit.'
+                          : 'UPI/QR payments are capped at $100,000. Please select Card or Net Banking for this deposit.'}
                       </p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {/* Card Payment */}
                       <button type="button" onClick={() => handleCheckout('card')}
-                        disabled={Boolean(checkoutMethod)}
+                        disabled={!provider || generating || Boolean(checkoutMethod) || numericAmount <= 0}
                         className="group text-left rounded-2xl p-5 border transition-all active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
                         style={{ background: '#0d0e12', borderColor: 'rgba(255,255,255,0.08)' }}>
                         <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-3 border"
@@ -442,15 +556,18 @@ export default function DepositFunds() {
                         </div>
                         <p className="text-white font-semibold text-sm">Card Payment</p>
                         <p className="text-slate-400 text-[11px] mt-1 leading-snug">
-                          All major Domestic &amp; International Debit and Credit Cards.
+                          {cashfreeActive ? 'Pay with a supported debit or credit card.' : 'All major Domestic & International Debit and Credit Cards.'}
                         </p>
                       </button>
 
                       {/* Net Banking — opens our custom partner-bank grid below */}
                       <button type="button"
-                        onClick={() => { setNetBankingOpen((v) => !v); setSelectedBank(null); }}
-                        disabled={Boolean(checkoutMethod)}
-                        aria-expanded={netBankingOpen}
+                        onClick={() => {
+                          if (cashfreeActive) handleCheckout('netbanking');
+                          else { setNetBankingOpen((v) => !v); setSelectedBank(null); }
+                        }}
+                        disabled={!provider || generating || Boolean(checkoutMethod) || numericAmount <= 0}
+                        aria-expanded={cashfreeActive ? undefined : netBankingOpen}
                         className="group text-left rounded-2xl p-5 border transition-all active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
                         style={{ background: '#0d0e12', borderColor: netBankingOpen ? CRIMSON : 'rgba(255,255,255,0.08)' }}>
                         <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-3 border"
@@ -469,7 +586,7 @@ export default function DepositFunds() {
                         the user lands straight on that bank's login — no card data
                         on our page, PCI SAQ A preserved. */}
                     <AnimatePresence initial={false}>
-                      {netBankingOpen && (
+                      {!cashfreeActive && netBankingOpen && (
                         <motion.div key="nb-grid"
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: 'auto' }}
@@ -516,7 +633,7 @@ export default function DepositFunds() {
 
                     <div className="flex items-center justify-center gap-2 mt-5 text-slate-500 text-xs">
                       <RiShieldCheckLine style={{ color: '#ff3d52' }} />
-                      <span>Secured by Razorpay · PCI-DSS SAQ A hosted checkout</span>
+                      <span>{cashfreeActive ? 'Secured by Cashfree hosted checkout' : 'Secured by Razorpay hosted checkout'}</span>
                     </div>
                   </motion.div>
                 )}
@@ -530,9 +647,9 @@ export default function DepositFunds() {
                 className="p-6 sm:p-8 flex flex-col items-center text-center">
 
                 <p className="text-slate-300 text-sm mb-1">
-                  {order.image_url ? 'Scan to pay ' : 'Confirming payment of '}
+                  {order.image_url ? 'Scan to pay ' : order.cashfree ? 'Cashfree deposit' : 'Confirming payment of '}
                   <span className="text-white font-bold">
-                    {order.image_url && order.inrAmount ? fmtInr(order.inrAmount) : fmt(order.amount)}
+                    {order.image_url && order.inrAmount ? fmtInr(order.inrAmount) : order.amount ? fmt(order.amount) : ''}
                   </span>
                 </p>
                 {order.image_url && (
@@ -590,15 +707,20 @@ export default function DepositFunds() {
                       transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
                     />
                     <p className="text-sm font-medium" style={{ color: '#ff8090' }}>
-                      Waiting for secure payment network confirmation…
+                      {expired ? 'This payment session expired.' : 'Waiting for secure payment network confirmation…'}
                     </p>
                   </div>
-                  <p className="text-slate-400 text-xs mt-1.5">Do not close this panel.</p>
+                  {order.cashfree && !expired ? (
+                    <button type="button" onClick={() => reconcileCashfree(order.orderRef)} disabled={reconciling}
+                      className="mt-2 text-xs text-slate-300 underline disabled:opacity-60">
+                      {reconciling ? 'Checking payment…' : 'Check payment status'}
+                    </button>
+                  ) : !expired && <p className="text-slate-400 text-xs mt-1.5">Do not close this panel.</p>}
                 </div>
 
                 <button type="button" onClick={handleReset}
                   className="mt-6 inline-flex items-center gap-2 text-slate-400 hover:text-white text-sm transition-colors">
-                  <RiArrowLeftLine /> Cancel and change amount
+                  <RiArrowLeftLine /> {order.cashfree ? 'Back to Add Money' : 'Cancel and change amount'}
                 </button>
               </motion.div>
             )}
