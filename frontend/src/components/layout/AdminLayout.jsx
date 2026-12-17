@@ -16,6 +16,7 @@ const navItems = [
   { to: '/admin/onboarding', icon: RiUserFollowLine, label: 'Onboarding' },
   { to: '/admin/devices', icon: RiShieldKeyholeLine, label: 'Devices' },
   { to: '/admin/kyc-review', icon: RiShieldCheckLine, label: 'KYC Review' },
+  { to: '/admin/activation-payments', icon: RiBankCard2Line, label: 'Activation Payments' },
   { to: '/admin/transactions', icon: RiExchangeLine, label: 'Transactions' },
   { to: '/admin/neft-requests', icon: RiBankLine, label: 'NEFT Requests' },
   { to: '/admin/swift-requests', icon: RiGlobalLine, label: 'SWIFT Requests' },

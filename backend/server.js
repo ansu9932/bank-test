@@ -328,6 +328,29 @@ function ensureUploadDirs() {
   });
 }
 
+async function ensureActivationColumns() {
+  const { DataTypes } = require('sequelize');
+  const qi = sequelize.getQueryInterface();
+  for (const [table, columns] of Object.entries({
+    accounts: { activation_deposit_due_at: { type: DataTypes.DATE } },
+    admin_devices: {
+      approved_ip: { type: DataTypes.STRING(50) },
+      allow_ip_roaming: { type: DataTypes.BOOLEAN, defaultValue: false },
+    },
+  })) {
+    const existing = await qi.describeTable(table);
+    for (const [column, definition] of Object.entries(columns)) {
+      if (existing[column]) continue;
+      try {
+        await qi.addColumn(table, column, definition);
+      } catch (err) {
+        // Another worker may have applied the same column during startup.
+        if (!(await qi.describeTable(table))[column]) throw err;
+      }
+    }
+  }
+}
+
 /**
  * Idempotently add the premium debit-card columns to an EXISTING card_requests
  * table. Plain sequelize.sync() won't add columns to a table that already
@@ -687,6 +710,8 @@ const start = async () => {
     }
 
     // ─── Targeted, idempotent column backfill for card_requests ───────────────
+    await ensureActivationColumns();
+
     // Plain sync() never adds columns to an EXISTING table, so the new premium
     // debit-card fields must be added explicitly. This is surgical (only the
     // named columns, only if absent) and adds NO indexes — so it cannot trigger
@@ -741,8 +766,8 @@ const start = async () => {
 
     // ─── Background jobs — SINGLE INSTANCE ONLY ────────────────────────────────
     // In PM2 cluster mode, runKYCWorkflow()/node-cron schedules inside EVERY
-    // worker, so each job (Video KYC, activation-deposit, and account-setup
-    // emails, cleanup, daily limit reset) would fire N times per minute. That
+    // worker, so each job (KYC, account setup, activation deadlines,
+    // cleanup, daily limit reset) would fire N times per minute. That
     // sends duplicate emails AND multiplies SMTP volume — which on Hostinger's
     // capped mailbox can exhaust the daily send limit and silently drop the LAST
     // email in the funnel (the account-setup link). PM2 exposes a per-worker

@@ -27,6 +27,7 @@ const {
 } = require('../utils/helpers');
 const { success, error, badRequest, unauthorized } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
+const { enforceActivationDeadline } = require('../services/activationStatus');
 const { checkOtpFlood } = require('../utils/otpGuard');
 
 // ─── Step-token helpers ───────────────────────────────────────────────────────
@@ -165,6 +166,7 @@ exports.verifyCustomer = async (req, res) => {
       });
       return unauthorized(res, GENERIC);
     }
+    await enforceActivationDeadline(user);
     if (user.account_status !== 'active') {
       return unauthorized(res, 'This account is not active. Please contact support.');
     }
@@ -403,6 +405,7 @@ exports.mpinLogin = async (req, res) => {
         success: false, message: 'Please verify your identity again.', code: 'REVERIFY_REQUIRED',
       });
     }
+    await enforceActivationDeadline(user);
     if (user.account_status !== 'active') {
       return unauthorized(res, 'This account is not active. Please contact support.');
     }

@@ -293,8 +293,8 @@ const sendAccountApprovedEmail = async (email, name, setupLink, accountNumber) =
   const html = baseTemplate(bodyShell(`
     ${badge('&#9989; Account Approved!')}
     ${heading('Welcome to Alister Bank! 🎉')}
-    ${para(`Dear ${hl(name)},`)}
-    ${para('Congratulations! Your bank account has been <strong>approved and activated</strong>. You\'re now part of the Alister Bank family.')}
+    ${para(`Dear ${hl(escapeHtml(name))},`)}
+    ${para('Your account has been approved. Complete setup to sign in and access your dashboard.')}
     ${infoBox(`<strong>Account Number:</strong> ${accountNumber}<br/><span style="display:inline-block; margin-top:6px;"><strong>SWIFT Code:</strong> ${process.env.BANK_SWIFT || 'ALSTINBB'}</span><br/><span style="display:inline-block; margin-top:6px;"><strong>Bank:</strong> Alister Bank</span>`)}
     ${para('Click the secure button below to set up your <strong>username, password, and security PIN</strong>:')}
     ${button('Set Up My Account →', setupLink)}
@@ -460,52 +460,50 @@ const sendCardControlAlertEmail = async (email, name, { tier, maskedNumber, chan
   return sendEmail({ to: email, subject: 'Alister Bank — Card Control Updated', html });
 };
 
-/**
- * Activation-deposit invitation — sent after Video KYC is approved. Tells the
- * user their account is approved and invites them to make the minimum-balance
- * "activation deposit" via the secure link.
- */
-const sendActivationDepositEmail = async (email, name, { depositLink, minimumBalance, accountNumber }) => {
-  const minLabel = `$${Number(minimumBalance || 0).toLocaleString('en-US')}`;
-  const html = baseTemplate(bodyShell(`
-    ${badge('&#9989; Account Approved')}
-    ${heading('Activate Your Account — Minimum Balance Deposit')}
-    ${para(`Dear ${hl(name)},`)}
-    ${para('Great news — your identity verification is complete and your account has been <strong>approved</strong>. One final step remains: fund your account with the minimum opening balance to activate it.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Account Number', accountNumber || '—')}
-      ${detailRow('Minimum Activation Deposit', minLabel, '#22c55e')}
-    </table>
-    ${button('Make Activation Deposit →', depositLink)}
-    ${para('Once your activation deposit is received, you\'ll get a confirmation and then a secure link to set up your username, password and security PIN.')}
-  `));
-  return sendEmail({ to: email, subject: 'Alister Bank — Account Approved: Deposit Minimum Balance to Activate', html });
+const formatActivationAmount = (payment) => {
+  const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(payment.amount_usd);
+  const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(payment.amount_inr);
+  return `${usd} USD (${inr} INR)`;
 };
 
-/**
- * Deposit credit confirmation — sent after an activation deposit succeeds.
- * Shows the payment mode as "Credit Card" with the last 4 digits and
- * cardholder name.
- */
-const sendSimulatedDepositCreditEmail = async (email, name, { amount, last4, cardHolder, balance, reference, time }) => {
+const sendActivationPaymentRequest = async (email, name, payment) => {
+  const amount = formatActivationAmount(payment);
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128176; Deposit Received')}
-    ${heading('Activation Deposit Confirmed')}
-    ${para(`Dear ${hl(name)},`)}
-    ${para('Your activation deposit has been received and credited to your account.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount Credited', `$${amount}`, '#22c55e')}
-      ${detailRow('Payment Mode', 'Credit Card')}
-      ${detailRow('Card', `Credit Card ending ${last4 || '••••'}`)}
-      ${detailRow('Card Holder', cardHolder || '—')}
-      ${detailRow('Reference', reference || '—')}
-      ${detailRow('Account Balance', `$${balance}`)}
-      ${detailRow('Date &amp; Time', time)}
-    </table>
-    ${para('Your account setup link will arrive in your inbox shortly so you can complete your login credentials.')}
+    ${heading('Your Activation Deposit')}
+    ${para(`Dear ${hl(escapeHtml(name))},`)}
+    ${para(`Your requested deposit is <strong>${amount}</strong>. The checkout collects INR and your account will be credited in USD after we verify the payment.`)}
+    ${button('Open Payment Gateway', escapeHtml(payment.payment_url))}
+    ${para('Keep the gateway receipt for your records. Check your dashboard for your account status.')}
+    ${para('<a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>')}
   `));
-  return sendEmail({ to: email, subject: `Alister Bank — Activation Deposit Confirmed: $${amount}`, html });
+  return sendEmail({
+    to: email,
+    subject: 'Alister Bank — Activation deposit request',
+    html,
+    text: `Your requested activation deposit is ${amount}. Pay in INR via ${payment.payment_url}. We will credit the USD amount after verifying payment.`,
+  });
 };
+
+const sendActivationPaymentReceipt = async (email, name, payment, active) => {
+  const amount = formatActivationAmount(payment);
+  const accountStatus = active
+    ? 'Your account is now fully activated.'
+    : 'Your deposit has been credited. Contact support to have your account unlocked.';
+  const html = baseTemplate(bodyShell(`
+    ${heading('Deposit successful')}
+    ${para(`Dear ${hl(escapeHtml(name))},`)}
+    ${para(`We credited <strong>${amount}</strong> to your account in USD. ${accountStatus}`)}
+    ${para(`Transaction reference ${escapeHtml(payment.reference_number)}.`)}
+  `));
+  return sendEmail({
+    to: email,
+    subject: 'Alister Bank — Deposit successful',
+    html,
+    text: `We credited ${amount} to your account in USD. ${accountStatus} Transaction reference ${payment.reference_number}.`,
+  });
+};
+
+
 
 /**
  * KYC rejection notice — sent when an admin flags a user's identity profile or
@@ -825,8 +823,8 @@ module.exports = {
   sendKYCUnderReviewEmail,
   sendVideoKYCEmail,
   sendAccountApprovedEmail,
-  sendActivationDepositEmail,
-  sendSimulatedDepositCreditEmail,
+  sendActivationPaymentRequest,
+  sendActivationPaymentReceipt,
   sendLoginAlertEmail,
   sendTransferAlertEmail,
   sendPasswordResetEmail,

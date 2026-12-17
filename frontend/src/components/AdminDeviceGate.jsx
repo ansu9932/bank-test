@@ -3,41 +3,60 @@ import api from '../services/api';
 import PageLoader from './common/PageLoader';
 import NotFoundPage from '../pages/NotFoundPage';
 
-/**
- * Gate for all /admin routes (login + panel).
- *
- * On mount it asks the backend whether THIS browser/device is approved for
- * admin access. Unapproved devices are shown a generic 404 "page not found" —
- * so the admin panel is completely hidden from them (they can't even see a
- * login form). Approved devices (or the first-time bootstrap window) render the
- * wrapped admin content normally.
- *
- * The device is identified by a persistent random id in localStorage, the same
- * one the admin login sends — so once a super-admin approves it under
- * Admin → Devices, this gate starts allowing it.
- */
-function getDeviceId() {
+export function getAdminDeviceId() {
   let id = localStorage.getItem('adminDeviceId');
-  if (!id) {
-    id = (window.crypto && crypto.randomUUID && crypto.randomUUID()) ||
-      `dev-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  if (!id || !/^[a-zA-Z0-9-]{16,100}$/.test(id)) {
+    id = crypto.randomUUID?.() || Array.from(
+      crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')
+    ).join('');
     localStorage.setItem('adminDeviceId', id);
   }
   return id;
 }
 
 export default function AdminDeviceGate({ children }) {
-  const [state, setState] = useState('checking'); // 'checking' | 'allowed' | 'denied'
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
-    api.post('/admin/device-check', { deviceId: getDeviceId() })
-      .then(({ data }) => { if (active) setState(data?.data?.allowed ? 'allowed' : 'denied'); })
-      .catch(() => { if (active) setState('denied'); });
-    return () => { active = false; };
-  }, []);
+    let timer;
+    async function check() {
+      try {
+        const { data } = await api.post('/admin/device-check', { deviceId: getAdminDeviceId() });
+        if (!active) return;
+        setResult(data.data);
+        if (data.data.pending) timer = setTimeout(check, 8000);
+      } catch {
+        if (active) setResult({ unavailable: true });
+      }
+    }
+    check();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [attempt]);
 
-  if (state === 'checking') return <PageLoader />;
-  if (state === 'denied') return <NotFoundPage />;
-  return children;
+  if (!result) return <PageLoader />;
+  if (result.allowed) return children;
+  if (!result.pending && !result.unavailable) return <NotFoundPage />;
+  return (
+    <main className="min-h-screen grid place-items-center bg-dark-900 p-6">
+      <section className="glass-card max-w-md w-full p-6 space-y-4">
+        <h1 className="text-xl font-semibold text-white">
+          {result.pending ? 'Waiting for device approval' : 'Device check unavailable'}
+        </h1>
+        <p className="text-sm text-dark-300">
+          {result.pending
+            ? 'Ask a super-admin to approve this browser and network. This page updates automatically.'
+            : 'Try the device check again in a moment.'}
+        </p>
+        {result.ip && <p className="text-sm text-dark-300">Request IP <span className="font-mono text-white">{result.ip}</span></p>}
+        <button type="button" className="btn-primary" onClick={() => setAttempt((value) => value + 1)}>
+          Check again
+        </button>
+      </section>
+    </main>
+  );
 }

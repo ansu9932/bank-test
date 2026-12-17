@@ -39,9 +39,7 @@ const Account = sequelize.define('Account', {
   card_issued: { type: DataTypes.BOOLEAN, defaultValue: false },
   card_number_masked: { type: DataTypes.STRING(20) },
   cheque_book_issued: { type: DataTypes.BOOLEAN, defaultValue: false },
-  // ── Activation deposit onboarding ────────────────────────────────────────
-  // Set true once the user completes the minimum-balance activation
-  // deposit; activation_deposit_at gates the ~2-minute-later account-setup email.
+  activation_deposit_due_at: { type: DataTypes.DATE },
   activation_deposit_done: { type: DataTypes.BOOLEAN, defaultValue: false },
   activation_deposit_at: { type: DataTypes.DATE },
 }, {

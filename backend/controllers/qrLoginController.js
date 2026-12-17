@@ -17,6 +17,7 @@
  * True 2FA: possession (registered device-bound app) + knowledge (MPIN).
  * No password ever touches the browser.
  */
+const { enforceActivationDeadline } = require('../services/activationStatus');
 const bcrypt = require('bcryptjs');
 const QRCode = require('qrcode');
 const { Op } = require('sequelize');
@@ -170,6 +171,7 @@ exports.scan = async (req, res) => {
     }
 
     const user = await User.findByPk(dt.userId);
+    if (user) await enforceActivationDeadline(user);
     if (!user || user.account_status !== 'active') {
       return unauthorized(res, 'This account is not active.');
     }
@@ -232,6 +234,7 @@ exports.approve = async (req, res) => {
 
     const user = await User.findByPk(dt.userId);
     if (!user || !user.mpin_hash) return unauthorized(res, 'Please verify your identity again.');
+    await enforceActivationDeadline(user);
     if (user.account_status !== 'active') {
       return unauthorized(res, 'This account is not active.');
     }
@@ -333,6 +336,7 @@ exports.exchange = async (req, res) => {
     }
 
     const user = await User.findByPk(s.user_id);
+    if (user) await enforceActivationDeadline(user);
     if (!user || user.account_status !== 'active') {
       return unauthorized(res, 'This account is not active.');
     }

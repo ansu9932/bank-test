@@ -344,7 +344,7 @@ export default function AccountOpeningPage() {
               { icon: '📧', text: 'KYC review email sent to your inbox' },
               { icon: '🎥', text: 'Video KYC link will arrive shortly' },
               { icon: '💳', text: 'Then: deposit the minimum balance to activate' },
-              { icon: '✅', text: 'Account setup link follows your activation deposit' },
+              { icon: '✅', text: 'Account setup link follows your video verification' },
             ].map((item, i) => (
               <div key={i} className="flex items-center gap-2.5 text-sm" style={{ color: 'rgba(255,255,255,0.6)' }}>
                 <span>{item.icon}</span><span>{item.text}</span>

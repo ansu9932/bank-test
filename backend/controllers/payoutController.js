@@ -318,6 +318,7 @@ exports.disbursePayout = async (req, res) => {
         where: { id: account.id }, transaction: t, lock: t.LOCK.UPDATE,
       });
 
+      if (!locked || locked.status !== 'active') throw new Error('Your account is not active.');
       const balanceBefore = parseFloat(locked.balance);
       const balanceAfter = balanceBefore - parsedAmount;
       if (balanceAfter < 0) throw new Error('Insufficient balance');
@@ -559,6 +560,7 @@ exports.internalTransfer = async (req, res) => {
       const lockedSender = lockedA.id === senderAccount.id ? lockedA : lockedB;
       const lockedRecipient = lockedA.id === recipientAccount.id ? lockedA : lockedB;
 
+      if (!lockedSender || lockedSender.status !== 'active') throw new Error('Your account is not active.');
       const senderBalanceBefore = parseFloat(lockedSender.balance);
       const senderBalanceAfter = senderBalanceBefore - parsedAmount;
       if (senderBalanceAfter < 0) throw new Error('Insufficient balance');
@@ -1000,6 +1002,7 @@ exports.swiftTransfer = async (req, res) => {
     let writeResult;
     try {
       const locked = await Account.findOne({ where: { id: account.id }, transaction: t, lock: t.LOCK.UPDATE });
+      if (!locked || locked.status !== 'active') throw new Error('Your account is not active.');
       const balanceBefore = parseFloat(locked.balance);
       const balanceAfter = balanceBefore - parsedAmount;
       if (balanceAfter < 0) throw new Error('Insufficient balance');

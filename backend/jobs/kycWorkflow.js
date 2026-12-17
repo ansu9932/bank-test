@@ -1,49 +1,28 @@
 const cron = require('node-cron');
 const { Op } = require('sequelize');
-const { User, SecureLink, Account } = require('../models');
-const { generateSecureToken, getSecureLinkExpiry, getOnboardingLinkExpiry, generateAccountNumber, generateIFSC, minimumBalanceForType } = require('../utils/helpers');
-const { sendVideoKYCEmail, sendAccountApprovedEmail, sendActivationDepositEmail } = require('../services/emailService');
-const { issueDepositToken } = require('../utils/depositLink');
+const { sequelize, User, SecureLink, Account } = require('../models');
+const { generateSecureToken, getOnboardingLinkExpiry, generateAccountNumber, generateIFSC, minimumBalanceForType } = require('../utils/helpers');
+const { sendVideoKYCEmail, sendAccountApprovedEmail } = require('../services/emailService');
+const { freezeExpiredActivations } = require('../services/activationStatus');
 const logger = require('../utils/logger');
 
-/**
- * KYC Workflow Automation (~2-minute cadence between each onboarding email).
- *
- * IMPORTANT — shared-hosting reliability:
- * On Hostinger shared hosting the Node process is suspended between requests by
- * Passenger, so a once-a-minute cron cannot be relied on to fire the next
- * email. To guarantee delivery we ALSO schedule the next step with an in-process
- * 2-minute timer the moment the previous step completes (see
- * scheduleActivationDeposit / scheduleAccountSetup, called from the controllers).
- * The cron jobs below remain as a best-effort backup. Every step is idempotent
- * (atomic claim / existing-link guard) so nothing is ever sent twice.
- */
+const STEP_DELAY_MS = 2 * 60 * 1000;
 
-const STEP_DELAY_MS = 2 * 60 * 1000; // 2 minutes
+async function sendAccountSetupLink(userId, { resend = false } = {}) {
+  return sequelize.transaction(async (transaction) => {
+    // Lock the existing account before the user, matching account setup and expiry.
+    let account = await Account.findOne({ where: { user_id: userId }, transaction, lock: transaction.LOCK.UPDATE });
+    const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!user || user.setup_completed || ['closed', 'frozen'].includes(user.account_status)) return false;
 
-// ─── Step logic (idempotent, reusable by both the timer and the cron) ─────────
+    if (user.kyc_status === 'video_kyc_pending' && user.video_kyc_completed && !resend) {
+      await user.update({ kyc_status: 'approved' }, { transaction });
+    }
+    if (user.kyc_status !== 'approved') return false;
 
-/**
- * Promote a user who has completed Video KYC to the activation-deposit stage:
- * create their account (if missing) and email the activation-deposit link.
- * Atomic claim guarantees this runs EXACTLY ONCE per user even if the in-process
- * timer and the cron fire together.
- */
-async function promoteToActivationDeposit(userId) {
-  try {
-    if (!userId) return;
-    // Atomic claim: flip video_kyc_pending → approved only if still eligible.
-    // Whoever wins (timer or cron) proceeds; the other gets claimed === 0.
-    const [claimed] = await User.update(
-      { kyc_status: 'approved' },
-      { where: { id: userId, kyc_status: 'video_kyc_pending', video_kyc_completed: true } },
-    );
-    if (!claimed) return; // already promoted, or not ready yet
+    const where = { user_id: userId, purpose: 'account_setup' };
+    if (!resend && await SecureLink.findOne({ where, transaction })) return false;
 
-    const user = await User.findByPk(userId);
-    if (!user) return;
-
-    let account = await Account.findOne({ where: { user_id: userId } });
     if (!account) {
       account = await Account.create({
         user_id: userId,
@@ -51,85 +30,33 @@ async function promoteToActivationDeposit(userId) {
         ifsc_code: generateIFSC('000001'),
         swift_code: process.env.BANK_SWIFT || 'ALSTINBB',
         account_type: user.account_type,
-        balance: 0.00,
-        available_balance: 0.00,
         currency: 'USD',
-        status: 'active',
         minimum_balance: minimumBalanceForType(user.account_type),
+      }, { transaction });
+    }
+    if (account.status !== 'active') return false;
+
+    const token = generateSecureToken();
+    if (resend) {
+      await SecureLink.update({ used: true, used_at: new Date() }, {
+        where: { ...where, used: false }, transaction,
       });
     }
-
-    const { token } = issueDepositToken(userId);
-    const depositLink = `${process.env.FRONTEND_URL}/activate-deposit?token=${token}`;
-    await sendActivationDepositEmail(user.email, user.first_name, {
-      depositLink,
-      minimumBalance: parseFloat(account.minimum_balance) || minimumBalanceForType(account.account_type),
-      accountNumber: account.account_number,
-    });
-    logger.info(`Activation deposit link sent to ${user.email}`);
-  } catch (err) {
-    logger.error(`promoteToActivationDeposit error (${userId}): ${err.message}`);
-  }
+    await SecureLink.create({ ...where, token, expires_at: getOnboardingLinkExpiry() }, { transaction });
+    const url = `${process.env.FRONTEND_URL}/account-setup?token=${token}`;
+    const mail = await sendAccountApprovedEmail(user.email, user.first_name, url, account.account_number);
+    if (!mail.success) throw new Error('Account setup email could not be sent');
+    return true;
+  });
 }
 
-/**
- * Email the account-setup link after the activation deposit. Idempotent: skips
- * if the user already completed setup or already has an unused setup link.
- */
-async function sendAccountSetupLink(userId) {
-  try {
-    if (!userId) return;
-    const user = await User.findByPk(userId);
-    if (!user || user.setup_completed) return;
-
-    const account = await Account.findOne({ where: { user_id: userId } });
-    if (!account || !account.activation_deposit_done) return;
-
-    const existingSetup = await SecureLink.findOne({
-      where: {
-        user_id: userId,
-        purpose: 'account_setup',
-        used: false,
-        expires_at: { [Op.gt]: new Date() },
-      },
-    });
-    if (existingSetup) return; // already issued — don't duplicate
-
-    const setupToken = generateSecureToken();
-    await SecureLink.create({
-      user_id: userId,
-      token: setupToken,
-      purpose: 'account_setup',
-      expires_at: getSecureLinkExpiry(60 * 24), // 24h
-    });
-
-    const setupLink = `${process.env.FRONTEND_URL}/account-setup?token=${setupToken}`;
-    await sendAccountApprovedEmail(user.email, user.first_name, setupLink, account.account_number);
-    logger.info(`Account setup link sent (post-deposit) to ${user.email}`);
-  } catch (err) {
-    logger.error(`sendAccountSetupLink error (${userId}): ${err.message}`);
-  }
-}
-
-// ─── In-process schedulers (the reliable path on shared hosting) ──────────────
-// Called from the controllers the moment a step completes, so the next email is
-// sent ~2 minutes later from the SAME live process — no dependency on the cron.
-
-function scheduleActivationDeposit(userId, delayMs = STEP_DELAY_MS) {
+function scheduleAccountSetup(userId) {
   if (!userId) return;
-  const t = setTimeout(() => { promoteToActivationDeposit(userId); }, delayMs);
-  if (typeof t.unref === 'function') t.unref();
-  logger.info(`Scheduled activation-deposit email for user ${userId} in ${Math.round(delayMs / 1000)}s.`);
+  const timer = setTimeout(() => {
+    sendAccountSetupLink(userId).catch((err) => logger.error(`Account setup failed (${userId}): ${err.message}`));
+  }, 0);
+  timer.unref?.();
 }
-
-function scheduleAccountSetup(userId, delayMs = STEP_DELAY_MS) {
-  if (!userId) return;
-  const t = setTimeout(() => { sendAccountSetupLink(userId); }, delayMs);
-  if (typeof t.unref === 'function') t.unref();
-  logger.info(`Scheduled account-setup email for user ${userId} in ${Math.round(delayMs / 1000)}s.`);
-}
-
-// ─── Cron backup (runs when the process happens to be alive) ──────────────────
 
 const runKYCWorkflow = () => {
   // Step 1: Auto-send Video KYC after 2 minutes of under_review.
@@ -172,43 +99,41 @@ const runKYCWorkflow = () => {
     }
   });
 
-  // Step 2 (backup): activation-deposit email ~2 min after Video KYC completed.
+  // Recover missed timers and move users waiting in the previous onboarding flow to setup.
   cron.schedule('* * * * *', async () => {
     try {
-      const twoMinutesAgo = new Date(Date.now() - STEP_DELAY_MS);
+      const before = new Date(Date.now() - STEP_DELAY_MS);
       const users = await User.findAll({
         where: {
-          kyc_status: 'video_kyc_pending',
-          video_kyc_completed: true,
-          updated_at: { [Op.lte]: twoMinutesAgo },
+          setup_completed: false,
+          account_status: { [Op.in]: ['active', 'pending'] },
+          [Op.or]: [
+            { kyc_status: 'approved' },
+            { kyc_status: 'video_kyc_pending', video_kyc_completed: true },
+          ],
+          updated_at: { [Op.lte]: before },
+          '$setupLinks.id$': null,
         },
-        limit: 10,
+        include: [{ model: SecureLink, as: 'setupLinks', where: { purpose: 'account_setup' }, required: false, attributes: [] }],
+        attributes: ['id'],
+        subQuery: false,
+        order: [['updated_at', 'ASC']],
+        limit: 20,
       });
       for (const user of users) {
-        await promoteToActivationDeposit(user.id);
+        try {
+          await sendAccountSetupLink(user.id);
+        } catch (err) {
+          logger.error(`Account setup failed (${user.id}): ${err.message}`);
+        }
       }
     } catch (err) {
-      logger.error(`KYC Workflow Step 2 error: ${err.message}`);
+      logger.error(`Account setup recovery failed: ${err.message}`);
     }
   });
 
-  // Step 3 (backup): account-setup email ~2 min after the activation deposit.
-  cron.schedule('* * * * *', async () => {
-    try {
-      const twoMinutesAgo = new Date(Date.now() - STEP_DELAY_MS);
-      const accounts = await Account.findAll({
-        where: {
-          activation_deposit_done: true,
-          activation_deposit_at: { [Op.lte]: twoMinutesAgo },
-        },
-        limit: 20,
-      });
-      for (const account of accounts) {
-        await sendAccountSetupLink(account.user_id);
-      }
-    } catch (err) {
-      logger.error(`KYC Workflow Step 3 error: ${err.message}`);
-    }
+  cron.schedule('* * * * *', () => {
+    return freezeExpiredActivations().catch((err) => logger.error(`Activation deadline check failed: ${err.message}`));
   });
 
   // Clean up expired OTPs and secure links every hour.
@@ -236,10 +161,4 @@ const runKYCWorkflow = () => {
   logger.info('KYC workflow cron jobs initialized.');
 };
 
-module.exports = {
-  runKYCWorkflow,
-  promoteToActivationDeposit,
-  sendAccountSetupLink,
-  scheduleActivationDeposit,
-  scheduleAccountSetup,
-};
+module.exports = { runKYCWorkflow, sendAccountSetupLink, scheduleAccountSetup };

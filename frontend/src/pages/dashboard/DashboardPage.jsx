@@ -22,6 +22,7 @@ import {
   RiShieldCheckLine,
 } from 'react-icons/ri';
 import { fetchTransactions } from '../../store/slices/transactionSlice';
+import api from '../../services/api';
 import { fetchAccount } from '../../store/slices/accountSlice';
 import { fetchNotifications, markAllRead } from '../../store/slices/notificationSlice';
 import { format, formatDistanceToNow, isValid } from 'date-fns';
@@ -777,6 +778,71 @@ function buildChartPoints(transactions) {
 
 
 // ─── Main page component ──────────────────────────────────────────────────────
+function ActivationDeadline({ account }) {
+  const end = account?.activation_deposit_due_at ? Date.parse(account.activation_deposit_due_at) : 0;
+  const dispatch = useDispatch();
+  const [reporting, setReporting] = useState(false);
+  const [reportStatus, setReportStatus] = useState('');
+  const [now, setNow] = useState(Date.now);
+  const pending = Boolean(end && !account?.activation_deposit_done && account?.status === 'active');
+  useEffect(() => {
+    if (!pending) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [pending, end]);
+
+  async function reportPayment() {
+    setReporting(true);
+    try {
+      const { data } = await api.post('/account/activation-payment/report');
+      setReportStatus(data.message);
+      dispatch(fetchAccount());
+    } catch (err) {
+      setReportStatus(err.response?.data?.message || 'Could not report your payment.');
+    } finally {
+      setReporting(false);
+    }
+  }
+
+  const payment = account?.activation_payment;
+  if ((!end && !payment) || (account.activation_deposit_done && account.status !== 'frozen')) return null;
+  const remaining = Math.max(0, Math.ceil((end - now) / 1000));
+  const days = Math.floor(remaining / 86400);
+  const hours = Math.floor(remaining / 3600) % 24;
+  const minutes = Math.floor(remaining / 60) % 60;
+  const seconds = remaining % 60;
+  const expired = Boolean(end && !remaining && !account.activation_deposit_done);
+  const frozen = account.status === 'frozen';
+  return (
+    <section className={`rounded-xl border p-4 ${expired || frozen ? 'border-red-500/30 bg-red-500/10' : 'border-amber-500/30 bg-amber-500/10'}`}>
+      <h2 className="text-white text-sm font-semibold">{frozen ? 'Account frozen' : expired ? 'Activation deadline passed' : 'Activation deposit due'}</h2>
+      <p className="text-sm text-slate-300 mt-1">
+        {expired || frozen
+          ? 'Contact support to request an account unlock.'
+          : end
+            ? 'Complete your activation deposit and allow time for confirmation. Your account will freeze if the deadline passes.'
+            : 'Check your email for your payment link.'}
+      </p>
+      {end > 0 && !expired && !frozen && (
+        <p className="text-sm font-mono text-amber-200 mt-2" role="timer" aria-label="Time remaining">
+          {days}d {String(hours).padStart(2, '0')}h {String(minutes).padStart(2, '0')}m {String(seconds).padStart(2, '0')}s
+        </p>
+      )}
+      {payment && !expired && !frozen && (
+        <div className="mt-3">
+          {payment.reported_paid_at
+            ? <p className="text-sm text-slate-300">Payment reported. Verification is pending.</p>
+            : <button type="button" className="btn-ghost" disabled={reporting} onClick={reportPayment}>
+                {reporting ? 'Reporting…' : 'I’ve paid'}
+              </button>}
+        </div>
+      )}
+      {reportStatus && !payment?.reported_paid_at && <p role="status" className="text-sm text-slate-300 mt-2">{reportStatus}</p>}
+    </section>
+  );
+}
+
 export default function DashboardPage() {
   const dispatch = useDispatch();
 
@@ -792,6 +858,26 @@ export default function DashboardPage() {
     dispatch(fetchTransactions({ limit: 50, page: 1 }));
     dispatch(fetchNotifications());
   }, [dispatch]);
+
+  const activationDueAt = account?.activation_deposit_due_at;
+  const checkingActivation = account?.status === 'active' && !account?.activation_deposit_done && Boolean(activationDueAt);
+  useEffect(() => {
+    if (!checkingActivation) return;
+    async function refreshActivation() {
+      const result = await dispatch(fetchAccount());
+      const current = result.payload;
+      if (current?.activation_deposit_done || current?.status === 'frozen') {
+        dispatch(fetchTransactions({ limit: 50, page: 1 }));
+        dispatch(fetchNotifications());
+      }
+    }
+    const poll = setInterval(refreshActivation, 30000);
+    const deadline = setTimeout(refreshActivation, Math.max(0, Date.parse(activationDueAt) - Date.now()));
+    return () => {
+      clearInterval(poll);
+      clearTimeout(deadline);
+    };
+  }, [activationDueAt, checkingActivation, dispatch]);
 
   // ── Derived statistics (memoised to avoid recompute on every render) ─────
   const totalCreditAmount = useMemo(
@@ -873,6 +959,8 @@ export default function DashboardPage() {
             <RiRefreshLine className={`text-xl ${accountLoading || txLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
+
+        <ActivationDeadline account={account} />
 
         {/* ── Main two-column grid ─────────────────────────────────────── */}
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-6 items-start">

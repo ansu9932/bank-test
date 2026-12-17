@@ -1,9 +1,9 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { Op } = require('sequelize');
-const { User, Account, OTP, Session, Notification } = require('../models');
+const { sequelize, User, Account, OTP, Session, Notification } = require('../models');
 const { generateToken } = require('../middleware/auth');
-const { sendOTPEmail, sendPasswordResetEmail, sendVideoKYCEmail, sendAccountApprovedEmail, sendLoginAlertEmail } = require('../services/emailService');
+const { sendOTPEmail, sendPasswordResetEmail, sendVideoKYCEmail, sendLoginAlertEmail } = require('../services/emailService');
 const { createAuditLog } = require('../middleware/auditLogger');
 const {
   generateOTP, hashValue, hashOTP, getOTPExpiry, generateSecureToken,
@@ -12,6 +12,8 @@ const {
 const { success, error, badRequest, unauthorized, notFound, linkError } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
 const { SecureLink } = require('../models');
+const { ACTIVATION_WINDOW_MS, enforceActivationDeadline } = require('../services/activationStatus');
+const { sendAccountSetupLink } = require('../jobs/kycWorkflow');
 const { issueHandshake, consumeHandshake } = require('../utils/loginHandshake');
 const { checkOtpFlood } = require('../utils/otpGuard');
 const { issueCaptcha, verifyCaptcha } = require('../utils/simpleCaptcha');
@@ -108,7 +110,8 @@ exports.login = async (req, res) => {
         : `Invalid credentials. ${5 - attempts} attempts remaining.`);
     }
 
-    // Check account status
+    // Enforce expiry on sign-in even if the scheduled sweep has not run yet.
+    await enforceActivationDeadline(user);
     if (user.account_status === 'pending') return unauthorized(res, 'Account setup not completed.');
     if (user.account_status === 'frozen') return unauthorized(res, 'Account is frozen. Contact support.');
     if (user.account_status === 'closed') return unauthorized(res, 'Account is closed.');
@@ -797,11 +800,22 @@ exports.regenerateOnboardingLink = async (req, res) => {
     }
 
     // Already fully completed → informative, no link issued.
-    if (purpose === 'account_setup' && (user.setup_completed || user.account_status === 'active')) {
+    if (purpose === 'account_setup' && user.setup_completed) {
       return success(res, { alreadyDone: true }, 'Your account is already set up. Please log in with your credentials.');
     }
     if (purpose === 'video_kyc' && (user.video_kyc_completed || user.kyc_status === 'approved')) {
       return success(res, { alreadyDone: true }, 'Your Video KYC is already complete — no new link is required.');
+    }
+
+    if (purpose === 'account_setup') {
+      const sent = await sendAccountSetupLink(user.id, { resend: true });
+      if (!sent) return badRequest(res, 'Account setup is unavailable. Please contact support.');
+      await createAuditLog({
+        userId: user.id, action: 'ONBOARDING_LINK_REGENERATED',
+        entityType: 'SecureLink', ipAddress: req.ip, status: 'success',
+        description: 'Regenerated account setup link (24h).',
+      });
+      return success(res, { type: normalizedType }, 'A fresh secure link has been sent to your registered email.');
     }
 
     // Invalidate any prior active links of this purpose, then mint a fresh 24h token.
@@ -820,19 +834,8 @@ exports.regenerateOnboardingLink = async (req, res) => {
     });
 
     // Build the fresh onboarding URL + dispatch via the existing mail service.
-    if (purpose === 'video_kyc') {
-      const kycLink = `${process.env.FRONTEND_URL}/video-kyc?token=${token}`;
-      await sendVideoKYCEmail(user.email, user.first_name, kycLink);
-    } else {
-      const setupLink = `${process.env.FRONTEND_URL}/account-setup?token=${token}`;
-      const account = await Account.findOne({ where: { user_id: user.id } });
-      await sendAccountApprovedEmail(
-        user.email,
-        user.first_name,
-        setupLink,
-        account?.account_number || user.customer_id
-      );
-    }
+    const kycLink = `${FRONTEND_URL}/video-kyc?token=${token}`;
+    await sendVideoKYCEmail(user.email, user.first_name, kycLink);
 
     await createAuditLog({
       userId: user.id,
@@ -879,24 +882,39 @@ exports.setupAccount = async (req, res) => {
       bcrypt.hash(securityPin, parseInt(process.env.BCRYPT_ROUNDS) || 12),
     ]);
 
-    await User.update({
-      username,
-      password_hash: passwordHash,
-      security_pin: pinHash,
-      account_status: 'active',
-      setup_completed: true,
-    }, { where: { id: link.user_id } });
+    const completed = await sequelize.transaction(async (transaction) => {
+      const account = await Account.findOne({
+        where: { user_id: link.user_id }, transaction, lock: transaction.LOCK.UPDATE,
+      });
+      const user = await User.findByPk(link.user_id, { transaction, lock: transaction.LOCK.UPDATE });
+      const currentLink = await SecureLink.findByPk(link.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!account || account.status !== 'active' || !user || user.kyc_status !== 'approved' ||
+        user.setup_completed || !currentLink || currentLink.used || isExpired(currentLink.expires_at)) return false;
 
-    await link.update({ used: true, used_at: new Date() });
-
-    // Create welcome notification
-    await Notification.create({
-      user_id: link.user_id,
-      title: 'Welcome to Alister Bank! 🎉',
-      message: 'Your account is now active. Start exploring your banking dashboard.',
-      type: 'kyc',
-      priority: 'high',
+      const now = new Date();
+      await user.update({
+        username,
+        password_hash: passwordHash,
+        security_pin: pinHash,
+        account_status: 'active',
+        setup_completed: true,
+      }, { transaction });
+      if (!account.activation_deposit_done) {
+        await account.update({ activation_deposit_due_at: new Date(now.getTime() + ACTIVATION_WINDOW_MS) }, { transaction });
+      }
+      await currentLink.update({ used: true, used_at: now }, { transaction });
+      await Notification.create({
+        user_id: user.id,
+        title: 'Account setup complete',
+        message: account.activation_deposit_done
+          ? 'Your account is fully activated.'
+          : 'Your dashboard shows your seven-day deadline to complete the activation deposit.',
+        type: 'kyc',
+        priority: 'high',
+      }, { transaction });
+      return true;
     });
+    if (!completed) return badRequest(res, 'Account setup is unavailable or this setup link has already been used.');
 
     await createAuditLog({
       userId: link.user_id,

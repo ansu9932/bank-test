@@ -292,8 +292,18 @@ const executeTransfer = async ({
   fromAccount, toAccountNumber, toAccountName, toBankName, toIfsc,
   amount, mode, description, referenceNumber, userId, ip, idempotencyKey = null,
 }) => {
+  const recipient = await Account.findOne({ where: { account_number: toAccountNumber }, attributes: ['id'] });
   const t = await sequelize.transaction();
   try {
+    const ids = [...new Set([fromAccount.id, recipient?.id].filter(Boolean))].sort();
+    const locked = new Map();
+    for (const id of ids) {
+      const row = await Account.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+      if (row) locked.set(id, row);
+    }
+    fromAccount = locked.get(fromAccount.id);
+    if (!fromAccount || fromAccount.status !== 'active') throw new Error('Your account is not active.');
+
     const balanceBefore = parseFloat(fromAccount.balance);
     const balanceAfter = balanceBefore - amount;
 
@@ -302,7 +312,7 @@ const executeTransfer = async ({
     // Debit sender
     await fromAccount.update({
       balance: balanceAfter,
-      available_balance: balanceAfter,
+      available_balance: parseFloat(fromAccount.available_balance) - amount,
       daily_transferred: parseFloat(fromAccount.daily_transferred || 0) + amount,
     }, { transaction: t });
 
@@ -327,14 +337,14 @@ const executeTransfer = async ({
     }, { transaction: t });
 
     // Credit receiver (if internal)
-    const toAccount = await Account.findOne({ where: { account_number: toAccountNumber }, transaction: t });
+    const toAccount = locked.get(recipient?.id);
     if (toAccount) {
       const toBalanceBefore = parseFloat(toAccount.balance);
       const toBalanceAfter = toBalanceBefore + amount;
 
       await toAccount.update({
         balance: toBalanceAfter,
-        available_balance: toBalanceAfter,
+        available_balance: parseFloat(toAccount.available_balance) + amount,
       }, { transaction: t });
 
       await Transaction.create({

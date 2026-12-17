@@ -19,6 +19,8 @@ const AdminDevice = sequelize.define('AdminDevice', {
   label: { type: DataTypes.STRING(200) },
   user_agent: { type: DataTypes.STRING(500) },
   ip_address: { type: DataTypes.STRING(50) },
+  approved_ip: { type: DataTypes.STRING(50) },
+  allow_ip_roaming: { type: DataTypes.BOOLEAN, defaultValue: false },
   status: {
     type: DataTypes.ENUM('pending', 'approved', 'revoked'),
     defaultValue: 'pending',

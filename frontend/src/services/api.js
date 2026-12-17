@@ -26,14 +26,11 @@ const api = axios.create({
   timeout: 30000,
 });
 
-// ─── Request Interceptor ──────────────────────────────────────────────────────
-// Reads both 'token' (customer sessions) and 'adminToken' (admin sessions).
-// The first truthy value wins — customer token takes precedence because admin
-// pages already pass their token explicitly where needed, but the interceptor
-// must still cover every api.get/post call that does NOT manually set headers.
+// Choose credentials by endpoint so a customer session cannot override admin requests.
 api.interceptors.request.use(
   (config) => {
-    const token = appStorage.getItem('token') || appStorage.getItem('adminToken');
+    const isAdmin = /^\/?admin(?:\/|$)/.test(config.url || '');
+    const token = appStorage.getItem(isAdmin ? 'adminToken' : 'token');
 
     if (token && typeof token === 'string' && token.trim().length > 0) {
       config.headers = config.headers || {};
@@ -95,7 +92,8 @@ api.interceptors.response.use(
       const original = error.config || {};
       const url = original.url || '';
       const isAuthEndpoint = url.includes('/auth/');
-      const isCustomerSession = !!appStorage.getItem('token') && !appStorage.getItem('adminToken');
+      const isAdmin = /^\/?admin(?:\/|$)/.test(url);
+      const isCustomerSession = !isAdmin && !!appStorage.getItem('token');
 
       // One silent refresh attempt per request (guard against loops).
       if (isCustomerSession && !isAuthEndpoint && !original._retried) {
@@ -107,14 +105,13 @@ api.interceptors.response.use(
           return api(original);
         }
       }
-      // ── Wipe all session storage keys completely ───────────────────────────
-      // 'token'      — customer JWT
-      // 'adminToken' — admin JWT
-      // 'user'       — cached user object
-      appStorage.removeItem('token');
-      appStorage.removeItem('adminToken');
-      appStorage.removeItem('user');
-      appStorage.removeItem('refreshToken');
+      if (isAdmin) {
+        appStorage.removeItem('adminToken');
+      } else {
+        appStorage.removeItem('token');
+        appStorage.removeItem('user');
+        appStorage.removeItem('refreshToken');
+      }
 
       // ── Redirect to the appropriate login page only when not already there ─
       // We check both '/login' and '/admin/login' to avoid infinite redirect

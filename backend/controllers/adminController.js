@@ -2,20 +2,21 @@ const path = require('path');
 const fs = require('fs');
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const { User, Account, Transaction, KYCDocument, AdminUser, AuditLog, Notification, SupportTicket, SecureLink, CardRequest, ApprovedCard, OTP, AdminDevice, EmailCampaign, AppSetting } = require('../models');
+const { sequelize, User, Account, Transaction, KYCDocument, AdminUser, AuditLog, Notification, SupportTicket, SecureLink, CardRequest, ApprovedCard, OTP, AdminDevice, EmailCampaign, AppSetting } = require('../models');
 const { sendSms, getActiveSmsProvider, invalidateSmsProviderCache, SMS_PROVIDERS, SMS_PROVIDER_SETTING_KEY } = require('../services/smsService');
 const { generateAdminToken } = require('../middleware/auth');
 const {
-  generateAccountNumber, generateIFSC, generateSecureToken, getSecureLinkExpiry, getOnboardingLinkExpiry,
-  isLuhnValid, detectCardNetwork, hashValue, hashOTP, minimumBalanceForType,
+  generateSecureToken, getOnboardingLinkExpiry,
+  isLuhnValid, detectCardNetwork, hashValue, hashOTP,
   generateOTP, getOTPExpiry,
 } = require('../utils/helpers');
-const { sendAccountApprovedEmail, sendVideoKYCEmail, sendTransferAlertEmail, sendKYCRejectedEmail, sendActivationDepositEmail, sendKYCUnderReviewEmail, sendOTPEmail, sendAdminBroadcastEmail } = require('../services/emailService');
-const { issueDepositToken } = require('../utils/depositLink');
+const { sendVideoKYCEmail, sendTransferAlertEmail, sendKYCRejectedEmail, sendKYCUnderReviewEmail, sendOTPEmail, sendAdminBroadcastEmail } = require('../services/emailService');
+const { sendAccountSetupLink } = require('../jobs/kycWorkflow');
 const { createAuditLog } = require('../middleware/auditLogger');
 const { success, error, badRequest, notFound, created, unauthorized, forbidden } = require('../utils/apiResponse');
 const { normalizeTransferMethods, METHOD_LABELS } = require('../utils/transferMethods');
 const logger = require('../utils/logger');
+const { normalizeIp, isStaticAdminIp, isAdminDeviceNetworkAllowed } = require('../middleware/ipWhitelist');
 const { paginate } = require('../utils/helpers');
 
 // ─── Shared: map a stored document path to a public /uploads web path ─────────
@@ -56,42 +57,27 @@ exports.adminLogin = async (req, res) => {
     const isMatch = await bcrypt.compare(password, admin.password_hash);
     if (!isMatch) return unauthorized(res, 'Invalid credentials.');
 
-    // ── Device approval gate ─────────────────────────────────────────────────
-    // The admin panel only issues a session to devices a super-admin approved.
-    // The browser sends a persistent deviceId; unknown devices are recorded as
-    // 'pending' and blocked. Trust-on-first-use: the very first device used by
-    // a super-admin (when no device is approved yet) is auto-approved so setup
-    // isn't locked out.
-    const deviceId = req.body.deviceId || req.headers['x-admin-device'];
-    if (!deviceId) {
-      return badRequest(res, 'Device identifier missing. Please refresh the admin login page and try again.');
-    }
+    const deviceId = getRequestedDeviceId(req);
+    const ip = normalizeIp(req.ip);
+    if (!deviceId || !ip) return badRequest(res, 'Refresh the page to verify this browser and network.');
 
-    let device = await AdminDevice.findOne({ where: { device_id: deviceId } });
-    if (!device) {
-      const approvedCount = await AdminDevice.count({ where: { status: 'approved' } });
-      const autoApprove = approvedCount === 0 && admin.role === 'super_admin';
-      device = await AdminDevice.create({
-        device_id: deviceId,
-        label: deriveDeviceLabel(req.headers['user-agent']),
-        user_agent: (req.headers['user-agent'] || '').slice(0, 500),
-        ip_address: req.ip,
-        status: autoApprove ? 'approved' : 'pending',
-        first_admin_id: admin.id,
-        approved_by: autoApprove ? admin.id : null,
-        approved_at: autoApprove ? new Date() : null,
-        last_seen_at: new Date(),
+    const device = await sequelize.transaction(async (transaction) => {
+      const [row] = await AdminDevice.findOrCreate({
+        where: { device_id: deviceId }, defaults: deviceDefaults(req, ip), transaction,
       });
-      if (!autoApprove) {
-        await createAuditLog({ adminId: admin.id, action: 'ADMIN_DEVICE_PENDING', ipAddress: req.ip, status: 'blocked' });
-        return forbidden(res, 'This device is not approved for admin access. It has been registered and is awaiting approval by a super-admin.');
+      if (row.status === 'pending' && admin.role === 'super_admin' && isStaticAdminIp(ip) &&
+        await canBootstrapAdminDevice(transaction)) {
+        await row.update({ status: 'approved', approved_ip: ip, approved_by: admin.id, approved_at: new Date() }, { transaction });
       }
-    } else if (device.status === 'pending') {
-      return forbidden(res, 'This device is still awaiting super-admin approval.');
-    } else if (device.status === 'revoked') {
-      return forbidden(res, 'This device has been revoked from admin access.');
-    } else {
-      await device.update({ last_seen_at: new Date(), ip_address: req.ip });
+      if (row.status !== 'revoked') {
+        await row.update({ last_seen_at: new Date(), ip_address: ip, first_admin_id: row.first_admin_id || admin.id }, { transaction });
+      }
+      return row;
+    });
+    if (!isAdminDeviceNetworkAllowed(device, ip)) {
+      return forbidden(res, device.status === 'revoked'
+        ? 'This device has been revoked from admin access.'
+        : 'This browser or network is awaiting approval by a super-admin.');
     }
 
     await admin.update({ last_login: new Date() });
@@ -337,38 +323,10 @@ exports.approveKYC = async (req, res) => {
       return success(res, {}, 'Video KYC link sent to user.');
     }
 
-    // Create bank account
-    const accountNumber = generateAccountNumber();
-    const ifscCode = generateIFSC('000001');
-
-    const account = await Account.create({
-      user_id: user.id,
-      account_number: accountNumber,
-      ifsc_code: ifscCode,
-      swift_code: process.env.BANK_SWIFT || 'ALSTINBB',
-      account_type: user.account_type,
-      balance: 0.00,
-      available_balance: 0.00,
-      currency: 'USD',
-      status: 'active',
-      minimum_balance: minimumBalanceForType(user.account_type),
-      // New accounts start with a RESTRICTED daily limit of 100 (product
-      // default; intended as 100 USD — amounts currently render with $). An
-      // admin raises it via modifyUserCeiling.
-      daily_transfer_limit: 100.00,
-      // External rails (IMPS/NEFT/UPI) locked by default; internal stays on.
-      // Admin activates rails per user via modifyTransferMethods.
-      transfer_methods: { imps: false, neft: false, upi: false, internal: true, add_money: false, swift: false },
-    });
-
-    // Send approval email with setup link
-    // Account approved — but instead of issuing the setup link immediately, we
-    // invite the user to make the minimum-balance activation
-    // deposit first. The account-setup link is emailed automatically ~2 minutes
-    // after the deposit is received (see kycWorkflow Step 3).
-    await startActivationDeposit(user, account);
-
     await user.update({ kyc_status: 'approved' });
+    await sendAccountSetupLink(user.id);
+    const account = await Account.findOne({ where: { user_id: user.id } });
+    const accountNumber = account?.account_number;
 
     // Approve all documents
     await KYCDocument.update(
@@ -379,7 +337,7 @@ exports.approveKYC = async (req, res) => {
     await Notification.create({
       user_id: user.id,
       title: 'KYC Approved! 🎉',
-      message: 'Your KYC verification is complete. Check your email to make your activation deposit.',
+      message: 'Your KYC verification is complete. If you still need to set up your account, check your email for the setup link.',
       type: 'kyc',
       priority: 'high',
     });
@@ -394,7 +352,7 @@ exports.approveKYC = async (req, res) => {
       status: 'success',
     });
 
-    return success(res, { accountNumber }, 'KYC approved. Activation deposit link sent to user.');
+    return success(res, { accountNumber }, 'KYC approved. Account setup email sent to user.');
   } catch (err) {
     logger.error(`Approve KYC error: ${err.message}`);
     return error(res, 'Failed to approve KYC.');
@@ -512,51 +470,18 @@ exports.reviewKYC = async (req, res) => {
       return success(res, { kyc_status: 'rejected' }, 'KYC submission rejected. User notified.');
     }
 
-    let account = user.account || (await Account.findOne({ where: { user_id: user.id } }));
-    if (!account) {
-      account = await Account.create({
-        user_id: user.id,
-        account_number: generateAccountNumber(),
-        ifsc_code: generateIFSC('000001'),
-        swift_code: process.env.BANK_SWIFT || 'ALSTINBB',
-        account_type: user.account_type,
-        balance: 0.00,
-        available_balance: 0.00,
-        currency: 'USD',
-        status: 'active',
-        minimum_balance: minimumBalanceForType(user.account_type),
-        // Restricted daily limit of 100 by default (product default; intended
-        // as 100 USD — amounts currently render with $). Admin raises it via
-        // modifyUserCeiling.
-        daily_transfer_limit: 100.00,
-        // External rails (IMPS/NEFT/UPI) locked by default; internal stays on.
-        transfer_methods: { imps: false, neft: false, upi: false, internal: true, add_money: false, swift: false },
-      });
-    } else {
-      await account.update({ status: 'active' });
-    }
-
-    await user.update({ kyc_status: 'approved', account_status: 'active' });
+    await user.update({ kyc_status: 'approved' });
+    await sendAccountSetupLink(user.id);
+    const account = await Account.findOne({ where: { user_id: user.id } });
     await KYCDocument.update(
       { status: 'approved', reviewed_by: req.admin.id, reviewed_at: new Date() },
       { where: { user_id: user.id } }
     );
 
-    if (!user.setup_completed) {
-      // Approved — invite the user to make the minimum-balance
-      // activation deposit. The account-setup link follows ~2 minutes after the
-      // deposit lands (kycWorkflow Step 3), not here.
-      try {
-        await startActivationDeposit(user, account);
-      } catch (mailErr) {
-        logger.error(`Activation deposit email failed: ${mailErr.message}`);
-      }
-    }
-
     await Notification.create({
       user_id: user.id,
       title: 'KYC Approved! 🎉',
-      message: 'Your identity verification passed. Check your email to make your activation deposit.',
+      message: 'Your identity verification passed. If you still need to set up your account, check your email for the setup link.',
       type: 'kyc',
       priority: 'high',
     });
@@ -567,9 +492,9 @@ exports.reviewKYC = async (req, res) => {
 
     return success(res, {
       kyc_status: 'approved',
-      account_status: 'active',
-      accountNumber: account.account_number,
-    }, 'KYC approved — account activated.');
+      account_status: user.account_status,
+      accountNumber: account?.account_number,
+    }, 'KYC approved.');
   } catch (err) {
     logger.error(`KYC review error: ${err.message}`);
     return error(res, 'Failed to process KYC review.');
@@ -580,12 +505,23 @@ exports.reviewKYC = async (req, res) => {
 exports.toggleFreezeAccount = async (req, res) => {
   try {
     const { action, reason } = req.body;
-    const account = await Account.findOne({ where: { user_id: req.params.id } });
-    if (!account) return notFound(res, 'Account not found.');
-
+    if (!['freeze', 'unfreeze'].includes(action)) return badRequest(res, 'Choose freeze or unfreeze.');
     const newStatus = action === 'freeze' ? 'frozen' : 'active';
-    await account.update({ status: newStatus });
-    await User.update({ account_status: newStatus }, { where: { id: req.params.id } });
+    const account = await sequelize.transaction(async (transaction) => {
+      const row = await Account.findOne({ where: { user_id: req.params.id }, transaction, lock: transaction.LOCK.UPDATE });
+      if (!row || row.status === 'closed') return null;
+      const expired = row.status === 'frozen' && row.activation_deposit_due_at
+        && new Date(row.activation_deposit_due_at) <= new Date();
+      if (action === 'unfreeze' && expired && req.admin.role !== 'super_admin') return false;
+      await row.update({
+        status: newStatus,
+        ...(action === 'unfreeze' && expired ? { activation_deposit_due_at: null } : {}),
+      }, { transaction });
+      await User.update({ account_status: newStatus }, { where: { id: req.params.id }, transaction });
+      return row;
+    });
+    if (account === null) return notFound(res, 'Account not found or closed.');
+    if (!account) return forbidden(res, 'Only a super-admin can unlock an account after its activation deadline.');
 
     await Notification.create({
       user_id: req.params.id,
@@ -621,34 +557,37 @@ exports.manualTransaction = async (req, res) => {
     const parsedAmount = parseFloat(amount);
     if (!parsedAmount || parsedAmount <= 0) return badRequest(res, 'Invalid amount.');
 
-    const account = await Account.findOne({ where: { user_id: req.params.id } });
-    if (!account) return notFound(res, 'Account not found.');
-
-    const balanceBefore = parseFloat(account.balance);
-    let balanceAfter;
-
-    if (type === 'debit') {
-      if (balanceBefore < parsedAmount) return badRequest(res, 'Insufficient balance to debit.');
-      balanceAfter = balanceBefore - parsedAmount;
-    } else {
-      balanceAfter = balanceBefore + parsedAmount;
-    }
-
-    await account.update({ balance: balanceAfter, available_balance: balanceAfter });
-
+    if (!['credit', 'debit'].includes(type)) return badRequest(res, 'Choose credit or debit.');
     const { generateReferenceNumber } = require('../utils/helpers');
-    await Transaction.create({
-      account_id: account.id,
-      reference_number: generateReferenceNumber('ADM'),
-      transaction_type: type,
-      transfer_mode: 'SYSTEM',
-      amount: parsedAmount,
-      balance_before: balanceBefore,
-      balance_after: balanceAfter,
-      description: description || `Admin ${type} - ${reason || ''}`,
-      status: 'success',
-      processed_at: new Date(),
+    const result = await sequelize.transaction(async (transaction) => {
+      const account = await Account.findOne({
+        where: { user_id: req.params.id }, transaction, lock: transaction.LOCK.UPDATE,
+      });
+      if (!account) return null;
+      const balanceBefore = parseFloat(account.balance);
+      if (type === 'debit' && balanceBefore < parsedAmount) return false;
+      const change = type === 'debit' ? -parsedAmount : parsedAmount;
+      const balanceAfter = balanceBefore + change;
+      await account.update({
+        balance: balanceAfter, available_balance: parseFloat(account.available_balance) + change,
+      }, { transaction });
+      await Transaction.create({
+        account_id: account.id,
+        reference_number: generateReferenceNumber('ADM'),
+        transaction_type: type,
+        transfer_mode: 'SYSTEM',
+        amount: parsedAmount,
+        balance_before: balanceBefore,
+        balance_after: balanceAfter,
+        description: description || `Admin ${type} - ${reason || ''}`,
+        status: 'success',
+        processed_at: new Date(),
+      }, { transaction });
+      return { account, balanceAfter };
     });
+    if (result === null) return notFound(res, 'Account not found.');
+    if (!result) return badRequest(res, 'Insufficient balance to debit.');
+    const { account, balanceAfter } = result;
 
     await createAuditLog({
       adminId: req.admin.id,
@@ -1000,6 +939,28 @@ function deriveDeviceLabel(ua = '') {
   return `${browser} on ${os}`;
 }
 
+function getRequestedDeviceId(req) {
+  const value = req.body.deviceId || req.headers['x-admin-device'];
+  return typeof value === 'string' && /^[a-zA-Z0-9-]{16,100}$/.test(value) ? value : null;
+}
+
+function deviceDefaults(req, ip) {
+  return {
+    label: deriveDeviceLabel(req.headers['user-agent']),
+    user_agent: (req.headers['user-agent'] || '').slice(0, 500),
+    ip_address: ip,
+    status: 'pending',
+    last_seen_at: new Date(),
+  };
+}
+
+async function canBootstrapAdminDevice(transaction) {
+  const count = await AdminDevice.count({
+    where: { status: { [Op.in]: ['approved', 'revoked'] } }, transaction,
+  });
+  return count === 0;
+}
+
 // GET /api/admin/devices — list all known admin devices (super-admin only).
 exports.getAdminDevices = async (req, res) => {
   try {
@@ -1018,12 +979,24 @@ exports.getAdminDevices = async (req, res) => {
 // POST /api/admin/devices/:id/approve — approve a pending/revoked device.
 exports.approveAdminDevice = async (req, res) => {
   try {
-    const device = await AdminDevice.findByPk(req.params.id);
-    if (!device) return notFound(res, 'Device not found.');
-    await device.update({ status: 'approved', approved_by: req.admin.id, approved_at: new Date() });
+    const requestedIp = normalizeIp(req.body.ipAddress);
+    const device = await sequelize.transaction(async (transaction) => {
+      const row = await AdminDevice.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!row) return null;
+      const ip = normalizeIp(row.ip_address);
+      if (!ip || (req.body.ipAddress != null && requestedIp !== ip)) return false;
+      await row.update({
+        status: 'approved', approved_ip: ip, allow_ip_roaming: req.body.allowIpRoaming === true,
+        approved_by: req.admin.id, approved_at: new Date(),
+      }, { transaction });
+      return row;
+    });
+    if (device === null) return notFound(res, 'Device not found.');
+    if (!device) return error(res, 'The requested IP changed. Refresh devices and review the current address.', 409);
     await createAuditLog({
       adminId: req.admin.id, action: 'ADMIN_DEVICE_APPROVED', entityType: 'AdminDevice',
       entityId: device.id, ipAddress: req.ip, status: 'success',
+      newValues: { approvedIp: device.approved_ip, allowIpRoaming: device.allow_ip_roaming },
       description: `Approved admin device ${device.label || device.device_id}.`,
     });
     return success(res, { id: device.id, status: device.status }, 'Device approved.');
@@ -1038,7 +1011,7 @@ exports.revokeAdminDevice = async (req, res) => {
   try {
     const device = await AdminDevice.findByPk(req.params.id);
     if (!device) return notFound(res, 'Device not found.');
-    await device.update({ status: 'revoked' });
+    await device.update({ status: 'revoked', allow_ip_roaming: false, approved_ip: null });
     await createAuditLog({
       adminId: req.admin.id, action: 'ADMIN_DEVICE_REVOKED', entityType: 'AdminDevice',
       entityId: device.id, ipAddress: req.ip, status: 'success',
@@ -1057,29 +1030,22 @@ exports.revokeAdminDevice = async (req, res) => {
 // registered as pending so a super-admin can approve them later.
 exports.checkAdminDevice = async (req, res) => {
   try {
-    const deviceId = req.body.deviceId || req.headers['x-admin-device'];
-    if (!deviceId) return success(res, { allowed: false });
+    const deviceId = getRequestedDeviceId(req);
+    const ip = normalizeIp(req.ip);
+    if (!deviceId || !ip) return success(res, { allowed: false });
 
-    // Bootstrap window: if NO device is approved yet (fresh setup), allow the
-    // login page so the first super-admin can sign in (which auto-approves it).
-    const approvedCount = await AdminDevice.count({ where: { status: 'approved' } });
-    if (approvedCount === 0) return success(res, { allowed: true });
-
-    let device = await AdminDevice.findOne({ where: { device_id: deviceId } });
-    if (!device) {
-      // Register unknown device as pending (so it shows up for approval), but
-      // hide the panel from it.
-      await AdminDevice.create({
-        device_id: deviceId,
-        label: deriveDeviceLabel(req.headers['user-agent']),
-        user_agent: (req.headers['user-agent'] || '').slice(0, 500),
-        ip_address: req.ip,
-        status: 'pending',
-        last_seen_at: new Date(),
-      });
-      return success(res, { allowed: false });
+    const [device, registered] = await AdminDevice.findOrCreate({
+      where: { device_id: deviceId }, defaults: deviceDefaults(req, ip),
+    });
+    if (device.status === 'revoked') return success(res, { allowed: false });
+    if (isAdminDeviceNetworkAllowed(device, ip)) return success(res, { allowed: true });
+    if (device.status === 'pending' && isStaticAdminIp(ip) && await canBootstrapAdminDevice()) {
+      return success(res, { allowed: true });
     }
-    return success(res, { allowed: device.status === 'approved' });
+    if (!registered && device.ip_address !== ip) {
+      await device.update({ ip_address: ip, last_seen_at: new Date() });
+    }
+    return success(res, { allowed: false, pending: true, ip });
   } catch (err) {
     logger.error(`Device check error: ${err.message}`);
     return success(res, { allowed: false });
@@ -1095,12 +1061,12 @@ const ONBOARDING_STEPS = [
   { key: 'kyc_review', label: 'KYC Submitted / Under Review' },
   { key: 'video_kyc', label: 'Video KYC' },
   { key: 'approval', label: 'KYC Approval' },
-  { key: 'activation_deposit', label: 'Activation Deposit' },
   { key: 'account_setup', label: 'Account Setup' },
+  { key: 'activation_deposit', label: 'Activation Deposit' },
 ];
 
 // Steps whose email an admin can re-send from the panel.
-const RESENDABLE_STEPS = ['email_verification', 'kyc_review', 'video_kyc', 'activation_deposit', 'account_setup'];
+const RESENDABLE_STEPS = ['email_verification', 'kyc_review', 'video_kyc', 'account_setup'];
 
 // Derive a per-step status + resend-eligibility for a user (and optional account).
 // status ∈ 'complete' | 'current' | 'pending' | 'rejected'.
@@ -1119,7 +1085,7 @@ function computeOnboardingSteps(user, account) {
       ? 'complete'
       : (kyc === 'video_kyc_pending' ? 'current' : (rejected ? 'rejected' : 'pending')),
     approval: kyc === 'approved' ? 'complete' : (rejected ? 'rejected' : 'pending'),
-    activation_deposit: depositDone ? 'complete' : 'pending',
+    activation_deposit: depositDone ? 'complete' : (user.setup_completed ? 'current' : 'pending'),
     account_setup: user.setup_completed ? 'complete' : 'pending',
   };
 
@@ -1128,7 +1094,6 @@ function computeOnboardingSteps(user, account) {
     email_verification: !user.email_verified,
     kyc_review: ['under_review', 'video_kyc_pending'].includes(kyc),
     video_kyc: !user.video_kyc_completed && ['pending', 'under_review', 'video_kyc_pending'].includes(kyc),
-    activation_deposit: Boolean(account) && !depositDone && kyc === 'approved',
     account_setup: kyc === 'approved' && !user.setup_completed,
   };
 
@@ -1279,41 +1244,9 @@ exports.resendOnboardingStep = async (req, res) => {
         break;
       }
 
-      case 'activation_deposit': {
-        const account = user.account || (await Account.findOne({ where: { user_id: user.id } }));
-        if (!account) return badRequest(res, 'No account yet — approve the user\'s KYC first.');
-        if (account.activation_deposit_done) return badRequest(res, 'Activation deposit is already completed.');
-        const { token } = issueDepositToken(user.id);
-        await sendActivationDepositEmail(user.email, name, {
-          depositLink: `${FRONTEND_URL}/activate-deposit?token=${token}`,
-          minimumBalance: parseFloat(account.minimum_balance) || minimumBalanceForType(account.account_type),
-          accountNumber: account.account_number,
-        });
-        message = 'Activation deposit link re-sent.';
-        break;
-      }
-
       case 'account_setup': {
-        if (user.setup_completed) return badRequest(res, 'Account setup is already completed.');
-        const account = user.account || (await Account.findOne({ where: { user_id: user.id } }));
-        await SecureLink.update(
-          { used: true, used_at: new Date() },
-          { where: { user_id: user.id, purpose: 'account_setup', used: false } }
-        );
-        const token = generateSecureToken();
-        await SecureLink.create({
-          user_id: user.id,
-          token,
-          purpose: 'account_setup',
-          expires_at: getOnboardingLinkExpiry(),
-          ip_address: req.ip,
-        });
-        await sendAccountApprovedEmail(
-          user.email,
-          name,
-          `${FRONTEND_URL}/account-setup?token=${token}`,
-          account?.account_number || user.customer_id
-        );
+        const sent = await sendAccountSetupLink(user.id, { resend: true });
+        if (!sent) return badRequest(res, 'Account setup is unavailable or already completed.');
         message = 'Account setup link re-sent (valid for 24 hours).';
         break;
       }
@@ -1340,20 +1273,6 @@ exports.resendOnboardingStep = async (req, res) => {
     return error(res, 'Failed to re-send the onboarding email.');
   }
 };
-
-// ─── Onboarding helper: start the (simulated) activation-deposit step ─────────
-// Issues a signed deposit link and emails it to the user. Used after Video KYC
-// approval instead of immediately sending the account-setup link. Declared as a
-// function declaration so it is hoisted for use by approveKYC / reviewKYC above.
-async function startActivationDeposit(user, account) {
-  const { token } = issueDepositToken(user.id);
-  const depositLink = `${process.env.FRONTEND_URL}/activate-deposit?token=${token}`;
-  await sendActivationDepositEmail(user.email, user.first_name || 'Customer', {
-    depositLink,
-    minimumBalance: parseFloat(account.minimum_balance) || minimumBalanceForType(account.account_type),
-    accountNumber: account.account_number,
-  });
-}
 
 // ─── Approved Cards (SANDBOX allow-list for the activation-deposit simulator) ─
 // These cards are the ONLY ones the simulated activation-deposit page accepts.

@@ -1,3 +1,4 @@
+import { getAdminDeviceId } from '../../components/AdminDeviceGate';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -14,22 +15,12 @@ export default function AdminLoginPage() {
 
   // Persistent per-browser device identifier. Generated once and reused so a
   // super-admin can approve THIS device for admin-panel access.
-  const getDeviceId = () => {
-    let id = localStorage.getItem('adminDeviceId');
-    if (!id) {
-      id = (crypto.randomUUID && crypto.randomUUID()) ||
-        `dev-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      localStorage.setItem('adminDeviceId', id);
-    }
-    return id;
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setPendingMsg('');
     try {
-      const deviceId = getDeviceId();
+      const deviceId = getAdminDeviceId();
       const { data } = await api.post('/admin/login', { ...form, deviceId });
       localStorage.setItem('adminToken', data.data.token);
       toast.success(`Welcome, ${data.data.admin.fullName}`);

@@ -19,10 +19,14 @@ const EmailCampaign = require('./EmailCampaign');
 const ChatOTP = require('./ChatOTP');
 const QrLoginSession = require('./QrLoginSession');
 const AppSetting = require('./AppSetting');
+const ActivationPayment = require('./ActivationPayment');
 
 // Associations
 User.hasOne(Account, { foreignKey: 'user_id', as: 'account' });
 Account.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+ActivationPayment.belongsTo(Account, { foreignKey: 'account_id', as: 'account', constraints: false });
+ActivationPayment.belongsTo(User, { foreignKey: 'user_id', as: 'customer', constraints: false });
+User.hasMany(SecureLink, { foreignKey: 'user_id', as: 'setupLinks', constraints: false });
 
 User.hasMany(KYCDocument, { foreignKey: 'user_id', as: 'documents' });
 KYCDocument.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
@@ -67,4 +71,5 @@ module.exports = {
   ChatOTP,
   QrLoginSession,
   AppSetting,
+  ActivationPayment,
 };

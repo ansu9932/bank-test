@@ -41,7 +41,7 @@ export default function AccountSetupPage() {
         securityPin: form.securityPin,
       });
       setDone(true);
-      toast.success('Account activated! Welcome to Alister Bank!');
+      toast.success('Account setup complete. You can now sign in.');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Setup failed');
     } finally {

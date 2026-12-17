@@ -22,7 +22,8 @@ const RATE_TTL_MS = 10 * 60 * 1000; // re-fetch at most once every 10 minutes
 const FALLBACK_RATE = Number(process.env.USD_INR_FALLBACK_RATE) || 90;
 
 // In-memory cache of the last successfully fetched rate.
-let cached = { rate: null, fetchedAt: 0 };
+let cached = { rate: null, fetchedAt: 0, rateAt: null, nextUpdate: 0 };
+let refresh;
 
 /**
  * Fetch the current USD→INR rate from the live FX provider.
@@ -30,11 +31,36 @@ let cached = { rate: null, fetchedAt: 0 };
  */
 async function fetchLiveRate() {
   const { data } = await axios.get(FX_ENDPOINT, { timeout: FX_TIMEOUT_MS });
-  const rate = Number(data && data.rates && data.rates.INR);
-  if (!rate || Number.isNaN(rate) || rate <= 0) {
+  const rate = Number(data?.rates?.INR);
+  if (!Number.isFinite(rate) || rate <= 0) {
     throw new Error('FX response did not contain a valid INR rate');
   }
-  return rate;
+  return {
+    rate,
+    fetchedAt: Date.now(),
+    rateAt: new Date(Number(data.time_last_update_unix) * 1000),
+    nextUpdate: Number(data.time_next_update_unix) * 1000,
+  };
+}
+
+async function refreshRate() {
+  if (!refresh) {
+    refresh = fetchLiveRate().then((quote) => { cached = quote; }).finally(() => { refresh = null; });
+  }
+  await refresh;
+}
+
+async function quoteActivationDeposit(amountInr) {
+  const now = Date.now();
+  const isFresh = () => cached.rate && cached.rateAt instanceof Date
+    && now - cached.rateAt.getTime() < 36 * 60 * 60 * 1000
+    && cached.rateAt.getTime() <= now && now < cached.nextUpdate;
+  if (!isFresh()) await refreshRate();
+  if (!isFresh()) throw new Error('The FX provider has not published a current USD/INR rate.');
+
+  const rate = Number(cached.rate.toFixed(6));
+  const amountUsd = Math.round(amountInr / rate * 100) / 100;
+  return { amountUsd, rate, rateAt: cached.rateAt };
 }
 
 /**
@@ -52,10 +78,8 @@ async function getUsdToInrRate() {
     return cached.rate;
   }
   try {
-    const rate = await fetchLiveRate();
-    cached = { rate, fetchedAt: now };
-    logger.info(`USD→INR rate refreshed from live FX feed: ${rate}`);
-    return rate;
+    await refreshRate();
+    return cached.rate;
   } catch (err) {
     logger.error(`Live USD→INR fetch failed: ${err.message}`);
     if (cached.rate) {
@@ -86,4 +110,5 @@ async function convertUsdToInr(usdAmount) {
 module.exports = {
   getUsdToInrRate,
   convertUsdToInr,
+  quoteActivationDeposit,
 };

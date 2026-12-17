@@ -3,6 +3,8 @@ const { User, AdminUser, Session, AdminDevice } = require('../models');
 const { unauthorized, forbidden } = require('../utils/apiResponse');
 const { hashValue } = require('../utils/helpers');
 const logger = require('../utils/logger');
+const { isAdminDeviceNetworkAllowed } = require('./ipWhitelist');
+const { enforceActivationDeadline } = require('../services/activationStatus');
 
 /**
  * Protect user routes — verify JWT token
@@ -50,6 +52,8 @@ const protect = async (req, res, next) => {
     if (user.locked_until && new Date() < new Date(user.locked_until)) {
       return forbidden(res, 'Account temporarily locked due to too many failed attempts.');
     }
+
+    await enforceActivationDeadline(user);
 
     // Update last activity
     await session.update({ last_activity: new Date() });
@@ -103,17 +107,13 @@ const adminProtect = async (req, res, next) => {
 
     if (!admin || !admin.is_active) return unauthorized(res, 'Admin account not found or inactive.');
 
-    // ── Device approval re-check (enforces revocation mid-session) ──────────
-    // Tokens issued by the device-gated login carry the deviceId. If that
-    // device has since been revoked (or deleted), reject immediately so access
-    // is cut off without waiting for the 12h token to expire. Legacy tokens
-    // minted before this feature have no deviceId and are allowed through until
-    // they expire (the next login will register/gate the device).
-    if (decoded.deviceId) {
-      const device = await AdminDevice.findOne({ where: { device_id: decoded.deviceId } });
-      if (!device || device.status !== 'approved') {
-        return unauthorized(res, 'This device is no longer approved for admin access. Please sign in again.');
-      }
+    if (!decoded.deviceId) return unauthorized(res, 'Please sign in again to verify this device.');
+    const device = await AdminDevice.findOne({ where: { device_id: decoded.deviceId } });
+    if (!device || device.status !== 'approved') {
+      return unauthorized(res, 'This device is no longer approved for admin access. Please sign in again.');
+    }
+    if (!isAdminDeviceNetworkAllowed(device, req.ip)) {
+      return forbidden(res, 'This network is awaiting approval for your admin device.');
     }
 
     req.admin = admin;

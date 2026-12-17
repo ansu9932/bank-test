@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const { body } = require('express-validator');
 const accountController = require('../controllers/accountController');
-const activationDepositController = require('../controllers/activationDepositController');
+const { error } = require('../utils/apiResponse');
 const { protect, requireActiveAccount } = require('../middleware/auth');
 const { kycUpload, kycFields, videoUpload, profileUpload } = require('../middleware/upload');
 const { openAccountLimiter } = require('../middleware/security');
@@ -48,13 +48,14 @@ router.post('/kyc/upload',
 
 router.get('/verify-setup/:token', accountController.verifySetupLink);
 
-// ─── Activation deposit (SANDBOX simulation) ──────────────────────────────────
-// Public: gated by a signed JWT token emailed after Video KYC approval.
-router.get('/activation-deposit/verify/:token', activationDepositController.verifyLink);
-router.post('/activation-deposit/submit', activationDepositController.submitDeposit);
+// Legacy links return a clear response and cannot post a simulated credit.
+const retiredDepositLink = (_req, res) => error(res, 'This deposit link has been retired. Contact support for a current payment link.', 410);
+router.get('/activation-deposit/verify/:token', retiredDepositLink);
+router.post('/activation-deposit/submit', retiredDepositLink);
 
 // Protected routes
 router.get('/details', protect, accountController.getAccountDetails);
+router.post('/activation-payment/report', protect, requireActiveAccount, accountController.reportActivationPayment);
 router.put('/profile', protect, accountController.updateProfile);
 router.post('/request-card', protect, requireActiveAccount, accountController.requestCard);
 

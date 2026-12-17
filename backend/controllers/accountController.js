@@ -1,8 +1,9 @@
 const bcrypt = require('bcryptjs');
+const { Op } = require('sequelize');
 const jwt = require('jsonwebtoken');
 const path = require('path');
 const fs = require('fs');
-const { User, Account, KYCDocument, OTP, SecureLink, Notification } = require('../models');
+const { User, Account, ActivationPayment, KYCDocument, OTP, SecureLink, Notification } = require('../models');
 const {
   generateCustomerID, generateAccountNumber, generateIFSC,
   generateSecureToken, getSecureLinkExpiry, hashValue, generateReferralCode, isExpired,
@@ -12,7 +13,7 @@ const {
 } = require('../services/emailService');
 const { createAuditLog } = require('../middleware/auditLogger');
 const { success, error, badRequest, notFound, created, linkError } = require('../utils/apiResponse');
-const { scheduleActivationDeposit } = require('../jobs/kycWorkflow');
+const { scheduleAccountSetup } = require('../jobs/kycWorkflow');
 const logger = require('../utils/logger');
 const {
   issueRegistrationHandshake, consumeRegistrationHandshake,
@@ -275,11 +276,8 @@ exports.submitVideoKYC = async (req, res) => {
       where: { id: link.user_id },
     });
 
-    // Reliably send the activation-deposit email ~2 minutes from now, in THIS
-    // live process (shared hosting can't depend on the minute-cron firing).
-    scheduleActivationDeposit(link.user_id);
-
     await link.update({ used: true, used_at: new Date() });
+    scheduleAccountSetup(link.user_id);
 
     await createAuditLog({
       userId: link.user_id,
@@ -288,7 +286,7 @@ exports.submitVideoKYC = async (req, res) => {
       status: 'success',
     });
 
-    return success(res, {}, 'Video KYC submitted successfully. Account will be activated shortly.');
+    return success(res, {}, 'Video KYC submitted successfully. Check your email for the account setup link.');
   } catch (err) {
     logger.error(`Video KYC submit error: ${err.message}`);
     return error(res, 'Failed to submit Video KYC.');
@@ -359,11 +357,8 @@ exports.uploadKYCCapture = async (req, res) => {
       { where: { id: userId } }
     );
 
-    // Reliably send the activation-deposit email ~2 minutes from now (in-process
-    // timer, independent of the minute-cron which is unreliable on shared hosting).
-    scheduleActivationDeposit(userId);
-
     if (link) await link.update({ used: true, used_at: new Date() });
+    scheduleAccountSetup(userId);
 
     await Notification.create({
       user_id: userId,
@@ -430,9 +425,40 @@ exports.getAccountDetails = async (req, res) => {
     const accountData = account.toJSON();
     accountData.remaining_limit_today = Math.max(dailyLimit - usedToday, 0);
 
+    if (account.status === 'active' && !account.activation_deposit_done) {
+      const request = await ActivationPayment.findOne({
+        where: { account_id: account.id, request_sent_at: { [Op.ne]: null }, confirmed_at: null },
+        attributes: ['reported_paid_at'],
+      });
+      if (request) accountData.activation_payment = request;
+    }
+
     return success(res, { account: accountData });
   } catch (err) {
     return error(res, 'Failed to fetch account details.');
+  }
+};
+
+exports.reportActivationPayment = async (req, res) => {
+  try {
+    const [changed] = await ActivationPayment.update({ reported_paid_at: new Date() }, {
+      where: {
+        user_id: req.user.id,
+        request_sent_at: { [Op.ne]: null },
+        reported_paid_at: null,
+        confirmed_at: null,
+      },
+    });
+    if (!changed) {
+      const reported = await ActivationPayment.findOne({
+        where: { user_id: req.user.id, reported_paid_at: { [Op.ne]: null } }, attributes: ['id'],
+      });
+      if (!reported) return badRequest(res, 'No pending activation payment to report.');
+    }
+    return success(res, {}, 'Payment reported. Your deposit will be credited after verification.');
+  } catch (err) {
+    logger.error(`Could not report activation payment: ${err.message}`);
+    return error(res, 'Could not report the payment.');
   }
 };
 
