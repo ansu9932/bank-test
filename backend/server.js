@@ -668,6 +668,30 @@ const start = async () => {
     ensureUploadDirs();
 
     await sequelize.authenticate();
+    // Standby validates its connection but leaves the database, workers and
+    // customer endpoints idle until a synchronized failback is performed.
+    if (process.env.API_STANDBY === 'true') {
+      const standby = express();
+      standby.disable('x-powered-by');
+      standby.use((req, res, next) => {
+        res.set('Cache-Control', 'no-store');
+        next();
+      });
+      standby.get('/health', async (req, res) => {
+        try {
+          await sequelize.authenticate();
+          res.json({ status: 'healthy', mode: 'standby' });
+        } catch {
+          res.status(503).json({ status: 'unavailable', mode: 'standby' });
+        }
+      });
+      standby.use((req, res) => res.set('Retry-After', '30').status(503).json({
+        message: 'Service temporarily unavailable. Please retry in a moment.',
+      }));
+      standby.listen(PORT, '127.0.0.1', () => console.log('Standby ready. Jobs and writes disabled.'));
+      return;
+    }
+
     logger.info('✅ Database connected successfully.');
     console.log('✅ Database connected successfully.');
 
