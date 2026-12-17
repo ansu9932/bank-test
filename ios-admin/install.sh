@@ -42,7 +42,12 @@ fi
 xcodebuild -project "$app_dir/AlisterAdmin.xcodeproj" -scheme AlisterAdmin -configuration Release \
   -destination "platform=iOS,id=$device_udid" -derivedDataPath "$build_dir/DerivedData" \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-  "DEVELOPMENT_TEAM=$team_id" build -quiet
+  "DEVELOPMENT_TEAM=$team_id" clean build -quiet
+
+# A new iPhone can change the provisioning profile without invalidating
+# Xcode's cached signing step. Verify the rebuilt bundle before installation.
+app="$build_dir/DerivedData/Build/Products/Release-iphoneos/AlisterAdmin.app"
+/usr/bin/codesign --verify --strict "$app"
 
 if $publish_web; then
   (
@@ -75,9 +80,15 @@ PYCODE
   )
 fi
 
-app="$build_dir/DerivedData/Build/Products/Release-iphoneos/AlisterAdmin.app"
 xcrun devicectl device install app --device "$device_udid" "$app"
 xcrun devicectl device copy to --device "$device_udid" --domain-type appDataContainer \
   --domain-identifier "$bundle_id" --source "$private_dir/enrollment.bin" --destination tmp/enrollment.bin
-xcrun devicectl device process launch --terminate-existing --device "$device_udid" "$bundle_id"
+printf 'Alister Admin installed. Keep the iPhone unlocked for launch.\n'
+if ! xcrun devicectl device process launch --terminate-existing --device "$device_udid" "$bundle_id"; then
+  printf '%s\n' \
+    'The app installed, but iOS did not open it.' \
+    'On a new phone, check Settings > General > VPN & Device Management > Developer App.' \
+    'Trust your development account, restart if asked, then open Alister Admin on the iPhone.' >&2
+  exit 1
+fi
 printf 'Open Alister Admin with your PIN. For a new phone, match its reference in Admin > Devices on your Mac.\n'
