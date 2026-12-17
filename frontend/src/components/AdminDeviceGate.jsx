@@ -22,7 +22,7 @@ export default function AdminDeviceGate({ children }) {
   const phone = isAdminPhone();
   const [reference, setReference] = useState('');
   const approvalInstructions = phone
-    ? 'Match this reference in Admin → Devices on your Mac, then approve this iPhone. This screen updates automatically.'
+    ? 'Match this reference in Admin → Devices on your Mac, then approve this phone. This screen updates automatically.'
     : 'Ask a super-admin to approve this browser and network. This screen updates automatically.';
 
   useEffect(() => {

@@ -1,7 +1,39 @@
+// The Android WebView exposes this channel only to the admin origin. Replies
+// are correlated because a page can request identity while another call runs.
+let nextId = 0;
+const waiting = new Map();
+function androidMessage(channel, message) {
+  if (!channel.onmessage) channel.onmessage = event => {
+    const { id, result, error } = JSON.parse(event.data);
+    const pending = waiting.get(id);
+    if (!pending) return;
+    waiting.delete(id);
+    clearTimeout(pending.timer);
+    if (error) pending.reject(new Error(error));
+    else pending.resolve(result);
+  };
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      reject(new Error('Phone request timed out.'));
+    }, 120000);
+    waiting.set(id, { resolve, reject, timer });
+    try {
+      channel.postMessage(JSON.stringify({ ...message, id }));
+    } catch (err) {
+      waiting.delete(id);
+      clearTimeout(timer);
+      reject(err);
+    }
+  });
+}
+
 // Only the server's paired public keys establish identity. The marker just
 // lets older builds fail closed when the native handler is unavailable.
 export const isAdminPhone = () => /\bAlisterAdmin\//.test(navigator.userAgent);
 export async function phoneMessage(message) {
+  if (window.AlisterAndroid) return androidMessage(window.AlisterAndroid, message);
   const handler = window.webkit?.messageHandlers?.adminPhone;
   if (!handler) throw Error('Install the latest Alister Admin app.');
   return handler.postMessage(message);

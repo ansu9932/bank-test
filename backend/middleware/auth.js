@@ -119,11 +119,11 @@ const adminProtect = async (req, res, next) => {
 
     if (device.phone_login_key) {
       if (!decoded.phone || device.phone_admin_id !== admin.id || admin.role !== 'super_admin') {
-        return unauthorized(res, 'This iPhone is no longer linked to your account.');
+        return unauthorized(res, 'This phone is no longer linked to your account.');
       }
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         if (!await verifyPhoneRequest(req, device, token)) {
-          return forbidden(res, 'Face ID verification expired or failed. Try the action again.');
+          return forbidden(res, 'Biometric verification expired or failed. Try the action again.');
         }
         req.phoneVerified = true;
       }

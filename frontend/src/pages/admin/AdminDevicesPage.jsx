@@ -31,11 +31,11 @@ export default function AdminDevicesPage() {
 
   useEffect(() => { fetchDevices(); /* eslint-disable-next-line */ }, []);
 
-  const testFaceID = async () => {
+  const testBiometrics = async () => {
     setActing('test');
     try {
       await api.post('/admin/test-face-id', {});
-      toast.success('Face ID verified. No account changes were made.');
+      toast.success('Biometrics verified. No account changes were made.');
     } catch (err) {
       if (err.response?.status !== 403) toast.error(err.response?.data?.message || 'Verification failed. Try again.');
     } finally {
@@ -46,7 +46,7 @@ export default function AdminDevicesPage() {
   const act = async (device, action, allowIpRoaming = false) => {
     const { id } = device;
     if (device.isPhone && action === 'approve' && device.status !== 'approved' &&
-        !window.confirm('Only link your account if this reference matches your iPhone. Confirm ' + device.device_id.slice(4, 20) + '?')) return;
+        !window.confirm('Only link your account if this reference matches your phone. Confirm ' + device.device_id.slice(4, 20) + '?')) return;
     setActing(`${id}:${action}`);
     try {
       const body = action === 'approve' ? { ipAddress: device.ip_address, allowIpRoaming, linkPhone: Boolean(device.isPhone) } : {};
@@ -85,12 +85,14 @@ export default function AdminDevicesPage() {
         <div className="space-y-3">
           {devices.map((d) => {
             const isMine = d.device_id === myDeviceId;
+            const android = d.isPhone && d.device_id.startsWith('and-');
+            const biometric = android ? 'biometrics' : 'Face ID';
             const installReference = d.isPhone ? d.device_id.slice(4, 20) : null;
             return (
               <div key={d.id} className="glass-card p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-white text-sm font-medium">{installReference ? 'Alister Admin on iPhone' : d.label || 'Unknown device'}</p>
+                    <p className="text-white text-sm font-medium">{installReference ? (android ? 'Alister Admin on Android' : 'Alister Admin on iPhone') : d.label || 'Unknown device'}</p>
                     <span className={`badge ${statusBadge[d.status]} text-[10px]`}>{d.status}</span>
                     {isMine && <span className="badge badge-info text-[10px]">This device</span>}
                   </div>
@@ -105,7 +107,7 @@ export default function AdminDevicesPage() {
                   </div>
                   {d.status === 'approved' && (
                     <p className="text-dark-400 text-[11px] mt-1">
-                      {d.isPhone ? 'All networks · Face ID for changes' : d.allow_ip_roaming ? 'Changing IPs allowed' : d.approved_ip ? `Approved IP ${d.approved_ip}` : 'Uses a configured admin IP'}
+                      {d.isPhone ? `All networks · ${biometric} for changes` : d.allow_ip_roaming ? 'Changing IPs allowed' : d.approved_ip ? `Approved IP ${d.approved_ip}` : 'Uses a configured admin IP'}
                     </p>
                   )}
                 </div>
@@ -120,8 +122,8 @@ export default function AdminDevicesPage() {
                     </button>
                   )}
                   {d.isPhone && isMine && d.status === 'approved' && (
-                    <button type="button" onClick={testFaceID} className="btn-secondary text-sm" disabled={Boolean(acting)}>
-                      {acting === 'test' ? 'Verifying…' : 'Test Face ID'}
+                    <button type="button" onClick={testBiometrics} className="btn-secondary text-sm" disabled={Boolean(acting)}>
+                      {acting === 'test' ? 'Verifying…' : `Test ${biometric}`}
                     </button>
                   )}
                   {!d.isPhone && d.status === 'approved' && (
@@ -148,7 +150,7 @@ export default function AdminDevicesPage() {
 
       <div className="glass-card p-4 text-[12px] text-dark-300 leading-relaxed">
         <p className="text-white text-sm font-medium mb-1">How device approval works</p>
-        <p>Match the reference on your iPhone before linking your account. Approved phones can use any network.</p>
+        <p>Match the reference on your phone before linking your account. Approved phones can use any network.</p>
         <p>Browsers stay on their approved network unless you allow changing IPs.</p>
         <p><strong>Revoke</strong> immediately cuts off the device and its signed-in sessions.</p>
       </div>

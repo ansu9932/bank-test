@@ -16,12 +16,14 @@ function publicKey(value) {
 // Registration only creates a pending record. The reference commits to BOTH
 // keys and must be matched independently on the physical phone by an approver.
 function enrollment({ deviceId, loginKey, actionKey }) {
-  if (!loginKey && !actionKey && !deviceId.startsWith('ios-')) return {};
+  const platform = deviceId.slice(0, 4);
+  if (!/^(ios|and)-$/i.test(platform) && !loginKey && !actionKey) return {};
+  if (platform !== 'ios-' && platform !== 'and-') return null;
   try {
     publicKey(loginKey);
     publicKey(actionKey);
-    if (loginKey === actionKey || deviceId !== 'ios-' + digest(loginKey + actionKey)) return null;
-    return { phone_login_key: loginKey, phone_action_key: actionKey, label: 'Alister Admin on iPhone' };
+    if (loginKey === actionKey || deviceId !== platform + digest(loginKey + actionKey)) return null;
+    return { phone_login_key: loginKey, phone_action_key: actionKey, label: platform === 'and-' ? 'Alister Admin on Android' : 'Alister Admin on iPhone' };
   } catch { return null; }
 }
 

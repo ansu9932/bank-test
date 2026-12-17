@@ -86,3 +86,17 @@ test('browser approval flags cannot re-bind a paired phone to an IP', async t =>
   assert.equal(device.allow_ip_roaming, false);
   assert.equal(device.approved_ip, req.body.ipAddress);
 });
+
+test('Android references require both keys, explicit linking and a valid signature', async t => {
+  const androidId = 'and-' + sha(loginKey + actionKey);
+  const keys = enrollment({ deviceId: androidId, loginKey, actionKey });
+  assert.equal(keys.label, 'Alister Admin on Android');
+  assert.equal(enrollment({ deviceId: androidId }), null);
+  assert.equal(enrollment({ deviceId: androidId, loginKey, actionKey: encode(pair()) }), null);
+  assert.equal(enrollment({ deviceId: 'web-' + sha(loginKey + actionKey), loginKey, actionKey }), null);
+  const android = { ...phone, ...keys, device_id: androidId };
+  assert.equal(await verifyPhoneRequest(request(), { ...android, phone_admin_id: null }, 'session'), false);
+  t.mock.method(AdminDevice, 'update', async () => [1]);
+  assert.equal(await verifyPhoneRequest(request(login), android, 'session'), false);
+  assert.equal(await verifyPhoneRequest(request(), android, 'session'), true);
+});

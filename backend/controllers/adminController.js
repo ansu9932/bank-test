@@ -37,7 +37,7 @@ exports.phoneSession = async (req, res) => {
     const device = deviceId && await AdminDevice.findOne({ where: { device_id: deviceId } });
     if (!device?.phone_login_key || !isAdminDeviceNetworkAllowed(device, req.ip) ||
         !await verifyPhoneRequest(req, device, null)) {
-      return forbidden(res, 'Unlock the approved iPhone and try again.');
+      return forbidden(res, 'Unlock the approved phone and try again.');
     }
     const admin = await AdminUser.findByPk(device.phone_admin_id);
     if (!admin?.is_active || admin.role !== 'super_admin') return forbidden(res, 'Account unavailable.');
@@ -48,7 +48,7 @@ exports.phoneSession = async (req, res) => {
     return success(res, { token: generateAdminToken(admin.id, deviceId, true) });
   } catch (err) {
     logger.error('Admin phone sign-in failed: ' + err.message);
-    return error(res, 'Could not sign in on this iPhone.');
+    return error(res, 'Could not sign in on this phone.');
   }
 };
 
@@ -81,7 +81,7 @@ exports.adminLogin = async (req, res) => {
 
     const deviceId = getRequestedDeviceId(req);
     const ip = normalizeIp(req.ip);
-    if (!deviceId || /^ios-/i.test(deviceId) || !ip) return badRequest(res, 'Refresh the page to verify this browser and network.');
+    if (!deviceId || /^(ios|and)-/i.test(deviceId) || !ip) return badRequest(res, 'Refresh the page to verify this browser and network.');
 
     const device = await sequelize.transaction(async (transaction) => {
       const [row] = await AdminDevice.findOrCreate({
