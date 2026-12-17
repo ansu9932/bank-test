@@ -1,3 +1,4 @@
+import { isAdminPhone, phoneMessage, signPhoneRequest } from './adminPhone';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import appStorage from './appStorage';
@@ -28,7 +29,7 @@ const api = axios.create({
 
 // Choose credentials by endpoint so a customer session cannot override admin requests.
 api.interceptors.request.use(
-  (config) => {
+  async (config) => {
     const isAdmin = /^\/?admin(?:\/|$)/.test(config.url || '');
     const token = appStorage.getItem(isAdmin ? 'adminToken' : 'token');
 
@@ -37,6 +38,7 @@ api.interceptors.request.use(
       config.headers['Authorization'] = `Bearer ${token.trim()}`;
     }
 
+    if (isAdmin && isAdminPhone()) await signPhoneRequest(config, token);
     return config;
   },
   (error) => {
@@ -107,6 +109,10 @@ api.interceptors.response.use(
       }
       if (isAdmin) {
         appStorage.removeItem('adminToken');
+        if (isAdminPhone()) {
+          await phoneMessage({ kind: 'lock' });
+          return Promise.reject(error);
+        }
       } else {
         appStorage.removeItem('token');
         appStorage.removeItem('user');

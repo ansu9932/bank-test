@@ -1,0 +1,65 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { generateKeyPairSync, createHash, sign } = require('node:crypto');
+const { Op } = require('sequelize');
+const AdminDevice = require('../models/AdminDevice');
+const { enrollment, verifyPhoneRequest } = require('../services/adminPhone');
+const { isAdminDeviceNetworkAllowed } = require('../middleware/ipWhitelist');
+
+const sha = value => createHash('sha256').update(value).digest('hex');
+const pair = () => generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const login = pair(), action = pair();
+const encode = key => key.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+const loginKey = encode(login), actionKey = encode(action);
+const deviceId = 'ios-' + sha(loginKey + actionKey);
+const phone = { id: 'test', ...enrollment({ deviceId, loginKey, actionKey }), phone_admin_id: 'admin',
+  status: 'approved', allow_ip_roaming: true };
+
+function request(key = action, time = Date.now(), token = 'session') {
+  const originalUrl = token ? '/api/admin/users/example/freeze' : '/api/admin/phone-session';
+  const rawBody = Buffer.from(JSON.stringify(token ? { action: 'freeze' } : { deviceId }));
+  const message = ['alister-admin-v1', time, 'POST', originalUrl, sha(token || ''), sha(rawBody)].join('\n');
+  const signature = sign('sha256', Buffer.from(message), key.privateKey).toString('base64');
+  return { method: 'POST', originalUrl, rawBody, headers: { 'x-admin-time': String(time),
+    'x-admin-signature': signature }, is: () => false };
+}
+
+test('reference binds both keys, with no change for browser IDs', () => {
+  assert.equal(phone.phone_login_key, loginKey);
+  assert.equal(enrollment({ deviceId, loginKey, actionKey: encode(pair()) }), null);
+  assert.equal(enrollment({ deviceId }), null);
+  assert.equal(enrollment({ deviceId, loginKey, actionKey: loginKey }), null);
+  assert.deepEqual(enrollment({ deviceId: 'a-browser-identifier' }), {});
+  for (const ip of ['192.0.2.4', '2001:db8::1']) {
+    assert.ok(isAdminDeviceNetworkAllowed(phone, ip));
+    assert.ok(!isAdminDeviceNetworkAllowed({ ...phone, status: 'revoked' }, ip));
+  }
+});
+test('a verified signature can only be consumed once by an approved linked device', async t => {
+  let clock = 0;
+  t.mock.method(AdminDevice, 'update', async (change, { where }) => {
+    assert.equal(where.id, phone.id);
+    assert.equal(where.phone_admin_id, phone.phone_admin_id);
+    assert.equal(where.status, 'approved');
+    if (clock >= where.phone_clock[Op.lt]) return [0];
+    clock = change.phone_clock;
+    return [1];
+  });
+  const now = Date.now();
+  assert.ok(await verifyPhoneRequest(request(login, now - 1, null), phone, null));
+  const req = request(action, now);
+  const results = await Promise.all([1, 2].map(() => verifyPhoneRequest(req, phone, 'session')));
+  assert.deepEqual(results.sort(), [false, true]);
+});
+test('rejects changes without the right key, session, payload, path and time', async t => {
+  const update = t.mock.method(AdminDevice, 'update', async () => [1]);
+  const req = request();
+  for (const bad of [request(login), request(pair()), request(action, Date.now() - 100000),
+    { ...req, headers: {} }, { ...req, method: 'DELETE' }, { ...req, rawBody: Buffer.from('{}') },
+    { ...req, originalUrl: '/api/admin/users/another/freeze' }]) {
+    assert.equal(await verifyPhoneRequest(bad, phone, 'session'), false);
+  }
+  assert.equal(await verifyPhoneRequest(req, phone, 'other session'), false);
+  assert.equal(await verifyPhoneRequest(req, { ...phone, phone_admin_id: null }, 'session'), false);
+  assert.equal(update.mock.callCount(), 0);
+});

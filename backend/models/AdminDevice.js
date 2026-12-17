@@ -21,6 +21,10 @@ const AdminDevice = sequelize.define('AdminDevice', {
   ip_address: { type: DataTypes.STRING(50) },
   approved_ip: { type: DataTypes.STRING(50) },
   allow_ip_roaming: { type: DataTypes.BOOLEAN, defaultValue: false },
+  phone_login_key: { type: DataTypes.STRING(124) },
+  phone_action_key: { type: DataTypes.STRING(124) },
+  phone_admin_id: { type: DataTypes.UUID },
+  phone_clock: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
   status: {
     type: DataTypes.ENUM('pending', 'approved', 'revoked'),
     defaultValue: 'pending',

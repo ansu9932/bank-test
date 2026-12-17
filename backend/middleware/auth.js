@@ -1,3 +1,4 @@
+const { verifyPhoneRequest } = require('../services/adminPhone');
 const jwt = require('jsonwebtoken');
 const { User, AdminUser, Session, AdminDevice } = require('../models');
 const { unauthorized, forbidden } = require('../utils/apiResponse');
@@ -116,6 +117,16 @@ const adminProtect = async (req, res, next) => {
       return forbidden(res, 'This network is awaiting approval for your admin device.');
     }
 
+    if (device.phone_login_key) {
+      if (!decoded.phone || device.phone_admin_id !== admin.id || admin.role !== 'super_admin') {
+        return unauthorized(res, 'This iPhone is no longer linked to your account.');
+      }
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !await verifyPhoneRequest(req, device, token)) {
+        return forbidden(res, 'Face ID verification expired or failed. Try the action again.');
+      }
+    } else if (decoded.phone) {
+      return unauthorized(res, 'Phone registration unavailable.');
+    }
     req.admin = admin;
     next();
   } catch (err) {
@@ -153,11 +164,11 @@ const generateToken = (userId, sessionId) => {
 /**
  * Generate admin JWT
  */
-const generateAdminToken = (adminId, deviceId = null) => {
+const generateAdminToken = (adminId, deviceId = null, phone = false) => {
   return jwt.sign(
-    { adminId, deviceId, type: 'admin' },
+    { adminId, deviceId, type: 'admin', phone },
     process.env.JWT_SECRET,
-    { expiresIn: '12h' }
+    { expiresIn: phone ? '15m' : '12h' }
   );
 };
 

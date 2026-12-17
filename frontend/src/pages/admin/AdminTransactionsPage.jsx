@@ -245,10 +245,10 @@ export default function AdminTransactionsPage() {
             role="button"
             tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedTx(tx); } }}
-            className={`flex sm:grid sm:grid-cols-12 gap-3 items-center px-5 py-3.5 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.03] cursor-pointer transition-colors ${tx.is_flagged ? 'bg-red-500/5' : ''}`}
+            className={`flex sm:grid sm:grid-cols-12 gap-2 sm:gap-3 items-center px-3 sm:px-5 py-3 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.03] cursor-pointer transition-colors ${tx.is_flagged ? 'bg-red-500/5' : ''}`}
           >
-            <div className="sm:col-span-3">
-              <p className="text-white font-mono text-xs">{tx.reference_number}</p>
+            <div className="flex-1 min-w-0 sm:col-span-3">
+              <p className="text-white font-mono text-xs break-all">{tx.reference_number}</p>
               <p className="text-dark-400 text-[10px] mt-0.5 truncate">{tx.description}</p>
             </div>
             <div className="hidden sm:block sm:col-span-2">
@@ -257,7 +257,7 @@ export default function AdminTransactionsPage() {
             <div className="hidden sm:block sm:col-span-2">
               <span className="badge badge-info text-[10px]">{tx.transfer_mode}</span>
             </div>
-            <div className="hidden sm:block sm:col-span-2">
+            <div className="min-w-0 shrink-0 text-right sm:text-left sm:col-span-2">
               <p className={`font-bold text-sm ${tx.transaction_type === 'credit' ? 'text-green-400' : 'text-red-400'}`}>
                 ${parseFloat(tx.amount).toLocaleString('en-US')}
               </p>
@@ -269,7 +269,8 @@ export default function AdminTransactionsPage() {
               {tx.is_flagged && <RiAlertLine className="text-red-400 text-sm" />}
               {!tx.is_flagged && (
                 <button onClick={(e) => { e.stopPropagation(); flagTx(tx.id); }}
-                  className="p-1.5 rounded-lg bg-yellow-500/10 text-yellow-400 hover:bg-yellow-500/20 transition-colors text-xs">
+                  aria-label="Flag transaction"
+                  className="grid min-w-11 min-h-11 place-items-center rounded-lg bg-yellow-500/10 text-yellow-400 hover:bg-yellow-500/20 transition-colors text-xs">
                   <RiAlertLine />
                 </button>
               )}

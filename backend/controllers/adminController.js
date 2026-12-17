@@ -1,3 +1,4 @@
+const { enrollment, verifyPhoneRequest } = require('../services/adminPhone');
 const path = require('path');
 const fs = require('fs');
 const bcrypt = require('bcryptjs');
@@ -30,6 +31,27 @@ const toWebPath = (p) => {
 };
 
 // ─── Admin Login ──────────────────────────────────────────────────────────────
+exports.phoneSession = async (req, res) => {
+  try {
+    const deviceId = getRequestedDeviceId(req);
+    const device = deviceId && await AdminDevice.findOne({ where: { device_id: deviceId } });
+    if (!device?.phone_login_key || !isAdminDeviceNetworkAllowed(device, req.ip) ||
+        !await verifyPhoneRequest(req, device, null)) {
+      return forbidden(res, 'Unlock the approved iPhone and try again.');
+    }
+    const admin = await AdminUser.findByPk(device.phone_admin_id);
+    if (!admin?.is_active || admin.role !== 'super_admin') return forbidden(res, 'Account unavailable.');
+    await device.update({ last_seen_at: new Date(), ip_address: normalizeIp(req.ip) });
+    await admin.update({ last_login: new Date() });
+    await createAuditLog({ adminId: admin.id, action: 'ADMIN_PHONE_LOGIN', entityType: 'AdminDevice',
+      entityId: device.id, ipAddress: req.ip, status: 'success' });
+    return success(res, { token: generateAdminToken(admin.id, deviceId, true) });
+  } catch (err) {
+    logger.error('Admin phone sign-in failed: ' + err.message);
+    return error(res, 'Could not sign in on this iPhone.');
+  }
+};
+
 exports.adminLogin = async (req, res) => {
   try {
     // Defensively capture any common naming variations from the frontend request body payload
@@ -59,7 +81,7 @@ exports.adminLogin = async (req, res) => {
 
     const deviceId = getRequestedDeviceId(req);
     const ip = normalizeIp(req.ip);
-    if (!deviceId || !ip) return badRequest(res, 'Refresh the page to verify this browser and network.');
+    if (!deviceId || /^ios-/i.test(deviceId) || !ip) return badRequest(res, 'Refresh the page to verify this browser and network.');
 
     const device = await sequelize.transaction(async (transaction) => {
       const [row] = await AdminDevice.findOrCreate({
@@ -74,7 +96,7 @@ exports.adminLogin = async (req, res) => {
       }
       return row;
     });
-    if (!isAdminDeviceNetworkAllowed(device, ip)) {
+    if (device.phone_login_key || !isAdminDeviceNetworkAllowed(device, ip)) {
       return forbidden(res, device.status === 'revoked'
         ? 'This device has been revoked from admin access.'
         : 'This browser or network is awaiting approval by a super-admin.');
@@ -966,7 +988,8 @@ exports.getAdminDevices = async (req, res) => {
   try {
     const devices = await AdminDevice.findAll({ order: [['created_at', 'DESC']] });
     const rows = devices.map((d) => {
-      const j = d.toJSON();
+      const { phone_login_key, phone_action_key, phone_admin_id, phone_clock, ...j } = d.toJSON();
+      j.isPhone = Boolean(phone_login_key && phone_action_key);
       return { ...j, created_at: j.created_at || j.createdAt };
     });
     return success(res, { devices: rows });
@@ -985,7 +1008,9 @@ exports.approveAdminDevice = async (req, res) => {
       if (!row) return null;
       const ip = normalizeIp(row.ip_address);
       if (!ip || (req.body.ipAddress != null && requestedIp !== ip)) return false;
+      if (row.phone_login_key && !row.phone_admin_id && req.body.linkPhone !== true) return false;
       await row.update({
+        ...(row.phone_login_key ? { phone_admin_id: row.phone_admin_id || req.admin.id } : {}),
         status: 'approved', approved_ip: ip, allow_ip_roaming: req.body.allowIpRoaming === true,
         approved_by: req.admin.id, approved_at: new Date(),
       }, { transaction });
@@ -1034,12 +1059,18 @@ exports.checkAdminDevice = async (req, res) => {
     const ip = normalizeIp(req.ip);
     if (!deviceId || !ip) return success(res, { allowed: false });
 
+    const keys = enrollment({ ...req.body, deviceId });
+    if (!keys) return success(res, { allowed: false });
     const [device, registered] = await AdminDevice.findOrCreate({
-      where: { device_id: deviceId }, defaults: deviceDefaults(req, ip),
+      where: { device_id: deviceId }, defaults: { ...deviceDefaults(req, ip), ...keys },
     });
+    if ((device.phone_login_key || keys.phone_login_key) &&
+        (device.phone_login_key !== keys.phone_login_key || device.phone_action_key !== keys.phone_action_key)) {
+      return success(res, { allowed: false });
+    }
     if (device.status === 'revoked') return success(res, { allowed: false });
     if (isAdminDeviceNetworkAllowed(device, ip)) return success(res, { allowed: true });
-    if (device.status === 'pending' && isStaticAdminIp(ip) && await canBootstrapAdminDevice()) {
+    if (!device.phone_login_key && device.status === 'pending' && isStaticAdminIp(ip) && await canBootstrapAdminDevice()) {
       return success(res, { allowed: true });
     }
     if (!registered && device.ip_address !== ip) {

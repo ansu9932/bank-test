@@ -2,7 +2,8 @@ const path = require('path');
 const fs = require('fs');
 const jwt = require('jsonwebtoken');
 const { Op } = require('sequelize');
-const { User, AdminUser, Session, KYCDocument } = require('../models');
+const { isAdminDeviceNetworkAllowed } = require('./ipWhitelist');
+const { User, AdminUser, Session, KYCDocument, AdminDevice } = require('../models');
 const logger = require('../utils/logger');
 
 /**
@@ -80,8 +81,10 @@ const serveUpload = async (req, res) => {
     let authorized = false;
 
     if (decoded.type === 'admin' && decoded.adminId) {
-      const admin = await AdminUser.findByPk(decoded.adminId, { attributes: ['id', 'is_active'] });
-      authorized = Boolean(admin && admin.is_active);
+      const admin = await AdminUser.findByPk(decoded.adminId, { attributes: ['id', 'is_active', 'role'] });
+      const device = decoded.deviceId && await AdminDevice.findOne({ where: { device_id: decoded.deviceId } });
+      authorized = Boolean(admin?.is_active && isAdminDeviceNetworkAllowed(device, req.ip) &&
+        (!device.phone_login_key || (decoded.phone && device.phone_admin_id === admin.id && admin.role === 'super_admin')));
     } else if (decoded.type === 'user' && decoded.userId) {
       // Session must still be active server-side (mirrors the `protect` middleware).
       const session = await Session.findOne({ where: { id: decoded.sessionId, is_active: true } });

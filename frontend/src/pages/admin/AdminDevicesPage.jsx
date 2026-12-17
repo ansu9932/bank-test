@@ -33,9 +33,11 @@ export default function AdminDevicesPage() {
 
   const act = async (device, action, allowIpRoaming = false) => {
     const { id } = device;
+    if (device.isPhone && action === 'approve' && device.status !== 'approved' &&
+        !window.confirm('Only link your account if this reference matches your iPhone. Confirm ' + device.device_id.slice(4, 20) + '?')) return;
     setActing(`${id}:${action}`);
     try {
-      const body = action === 'approve' ? { ipAddress: device.ip_address, allowIpRoaming } : {};
+      const body = action === 'approve' ? { ipAddress: device.ip_address, allowIpRoaming, linkPhone: Boolean(device.isPhone) } : {};
       const { data } = await api.post(`/admin/devices/${id}/${action}`, body, { headers });
       toast.success(data.message || `Device ${action}d`);
       fetchDevices();
@@ -54,13 +56,13 @@ export default function AdminDevicesPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="page-title flex items-center gap-2"><RiShieldKeyholeLine /> Admin Devices</h1>
+          <h1 className="page-title flex items-center gap-2"><RiShieldKeyholeLine /> Admin devices</h1>
           <p className="text-dark-300 text-sm mt-0.5">
             Only approved devices can sign in to the admin panel.
             {pendingCount > 0 && <span className="text-yellow-400"> · {pendingCount} pending</span>}
           </p>
         </div>
-        <button onClick={fetchDevices} className="btn-ghost" aria-label="Refresh devices"><RiRefreshLine /></button>
+        <button onClick={fetchDevices} className="btn-ghost min-w-11 shrink-0" aria-label="Refresh devices"><RiRefreshLine /></button>
       </div>
 
       {loading ? (
@@ -71,17 +73,20 @@ export default function AdminDevicesPage() {
         <div className="space-y-3">
           {devices.map((d) => {
             const isMine = d.device_id === myDeviceId;
+            const installReference = d.isPhone ? d.device_id.slice(4, 20) : null;
             return (
-              <div key={d.id} className="glass-card p-4 sm:p-5 flex items-center justify-between gap-4">
+              <div key={d.id} className="glass-card p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-white text-sm font-medium">{d.label || 'Unknown device'}</p>
+                    <p className="text-white text-sm font-medium">{installReference ? 'Alister Admin on iPhone' : d.label || 'Unknown device'}</p>
                     <span className={`badge ${statusBadge[d.status]} text-[10px]`}>{d.status}</span>
                     {isMine && <span className="badge badge-info text-[10px]">This device</span>}
                   </div>
                   <p className="text-dark-400 text-[11px] mt-1 font-mono truncate">{d.device_id}</p>
-                  <p className="text-dark-500 text-[11px] mt-1 truncate">{d.user_agent}</p>
-                  <div className="flex items-center gap-3 text-[11px] text-dark-400 mt-1">
+                  {installReference && (
+                    <p className="text-dark-300 text-xs mt-1 break-all">Phone reference {installReference}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-dark-400 mt-1">
                     {d.ip_address && <span>Latest IP {d.ip_address}</span>}
                     <span>Added {safeFormat(d.created_at || d.createdAt, 'dd MMM yyyy HH:mm')}</span>
                     {d.last_seen_at && <span>· Last seen {safeFormat(d.last_seen_at, 'dd MMM HH:mm')}</span>}
@@ -92,14 +97,14 @@ export default function AdminDevicesPage() {
                     </p>
                   )}
                 </div>
-                <div className="flex flex-col gap-2 flex-shrink-0">
+                <div className="flex flex-wrap sm:flex-col gap-2 flex-shrink-0">
                   {(d.status !== 'approved' || needsNetworkApproval(d)) && (
                     <button
-                      onClick={() => act(d, 'approve')}
+                      onClick={() => act(d, 'approve', Boolean(installReference))}
                       disabled={acting === `${d.id}:approve`}
-                      className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition-colors disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition-colors disabled:opacity-50"
                     >
-                      <RiCheckLine /> Approve current IP
+                      <RiCheckLine /> {installReference ? 'Link account and approve' : 'Approve current IP'}
                     </button>
                   )}
                   {d.status === 'approved' && (
@@ -112,7 +117,7 @@ export default function AdminDevicesPage() {
                     <button
                       onClick={() => act(d, 'revoke')}
                       disabled={acting === `${d.id}:revoke`}
-                      className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-red-500/15 text-red-300 hover:bg-red-500/25 transition-colors disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-red-500/15 text-red-300 hover:bg-red-500/25 transition-colors disabled:opacity-50"
                     >
                       <RiCloseLine /> Revoke
                     </button>
@@ -126,8 +131,8 @@ export default function AdminDevicesPage() {
 
       <div className="glass-card p-4 text-[12px] text-dark-300 leading-relaxed">
         <p className="text-white text-sm font-medium mb-1">How device approval works</p>
-        <p>Open the admin page on the phone or hotspot to register its current public IP.</p>
-        <p>Approve the current IP to let that browser sign in. Enable changing IPs for your own approved mobile browser if your carrier rotates its address.</p>
+        <p>Match the reference on your iPhone before linking your account. Approved phones can use any network.</p>
+        <p>Browsers stay on their approved network unless you allow changing IPs.</p>
         <p><strong>Revoke</strong> immediately cuts off the device and its signed-in sessions.</p>
       </div>
     </div>

@@ -299,9 +299,9 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
 
   return (
     <div
-      className="sticky top-0 z-20 flex items-center justify-between py-3 mb-6"
+      className="sticky top-0 z-20 flex items-center justify-between py-2 sm:py-3 mb-3 sm:mb-6"
       style={{
-        background       : 'linear-gradient(135deg, rgba(30,30,46,0.88) 0%, rgba(17,17,24,0.92) 100%)',
+        background       : '#101114f5',
         backdropFilter   : 'blur(12px)',
         WebkitBackdropFilter: 'blur(12px)',
         borderBottom     : '1px solid rgba(255,255,255,0.05)',
@@ -323,7 +323,7 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
               className="font-display font-700 text-white text-base sm:text-lg leading-tight truncate"
               style={{ fontFamily: "'Space Grotesk', sans-serif" }}
             >
-              Admin Dashboard
+              Dashboard
             </h1>
             <p className="hidden sm:block text-dark-300 text-xs">
               {safeFormat(new Date().toISOString(), 'EEEE, dd MMMM yyyy', 'Today')}
@@ -351,7 +351,7 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
           type="button"
           onClick={onRefresh}
           disabled={refreshing}
-          className="p-2.5 rounded-xl hover:bg-white/[0.05] text-dark-200 hover:text-white transition-colors disabled:opacity-40"
+          className="min-w-11 min-h-11 p-2.5 rounded-xl hover:bg-white/[0.05] text-dark-200 hover:text-white transition-colors disabled:opacity-40"
           aria-label="Refresh dashboard data"
         >
           <RiRefreshLine className={`text-xl ${refreshing ? 'animate-spin' : ''}`} />
@@ -362,7 +362,7 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
           <button
             type="button"
             onClick={() => setNotifOpen((prev) => !prev)}
-            className="relative p-2.5 rounded-xl hover:bg-white/[0.05] text-dark-200 hover:text-white transition-colors"
+            className="relative min-w-11 min-h-11 p-2.5 rounded-xl hover:bg-white/[0.05] text-dark-200 hover:text-white transition-colors"
             aria-label="System notifications"
           >
             <RiBellLine className="text-xl" />
@@ -381,7 +381,7 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.95 }}
                 transition={{ duration: 0.15 }}
-                className="absolute right-0 top-full mt-2 w-72 glass-card overflow-hidden z-50 shadow-glass"
+                className="absolute -right-14 sm:right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] glass-card overflow-hidden z-50 shadow-glass"
               >
                 <div className="px-4 py-3 border-b border-white/[0.05]">
                   <p className="font-semibold text-sm text-white">System Alerts</p>
@@ -416,7 +416,7 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
         <button
           type="button"
           onClick={() => navigate('/admin/users')}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-white/[0.05] cursor-pointer transition-colors"
+          aria-label="Open users" className="flex items-center gap-2 px-1.5 sm:px-3 py-1.5 rounded-xl hover:bg-white/[0.05] cursor-pointer transition-colors"
         >
           <div className="w-8 h-8 rounded-full bg-brand-500/20 border border-brand-500/30 flex items-center justify-center flex-shrink-0">
             <span className="text-brand-400 text-xs font-bold">{initials}</span>
@@ -438,36 +438,14 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
 /**
  * Single metric card used in the 4×2 KPI grid at the top of the admin page.
  */
-function StatCard({ label, value, icon: Icon, iconColor, iconBg, index }) {
+function StatCard({ label, value }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.055, duration: 0.3 }}
-      className="glass-card p-5 relative overflow-hidden"
-    >
-      {/* Subtle decorative glow */}
-      <div
-        className="absolute -top-6 -right-6 w-20 h-20 rounded-full opacity-20 pointer-events-none"
-        style={{ background: iconBg.replace('bg-', '') }}
-      />
-
-      <div className={`w-11 h-11 rounded-xl ${iconBg} flex items-center justify-center mb-3`}>
-        <Icon className={`${iconColor} text-lg`} />
-      </div>
-
-      <p
-        className="text-white font-700 text-2xl leading-tight"
-        style={{ fontFamily: "'Space Grotesk', sans-serif" }}
-      >
-        {value !== null && value !== undefined ? value : '—'}
-      </p>
-
-      <p className="text-dark-400 text-xs mt-1.5 leading-tight">{label}</p>
-    </motion.div>
+    <div className="admin-stat-card glass-card p-5">
+      <p className="text-dark-300 text-xs leading-tight">{label}</p>
+      <p className="text-white font-semibold text-xl sm:text-2xl leading-tight mt-2">{value ?? '—'}</p>
+    </div>
   );
 }
-
 
 // ─── Recent-users table row ───────────────────────────────────────────────────
 /**
@@ -922,51 +900,30 @@ export default function AdminDashboardPage() {
       {
         label   : 'Total Users',
         value   : stats.totalUsers ?? 0,
-        icon    : RiGroupLine,
-        iconColor : 'text-blue-400',
-        iconBg  : 'bg-blue-500/10',
       },
       {
         label   : 'Pending KYC',
         value   : stats.pendingKYC ?? 0,
-        icon    : RiTimeLine,
-        iconColor : 'text-yellow-400',
-        iconBg  : 'bg-yellow-500/10',
       },
       {
         label   : 'Active Accounts',
         value   : stats.activeAccounts ?? 0,
-        icon    : RiShieldCheckLine,
-        iconColor : 'text-green-400',
-        iconBg  : 'bg-green-500/10',
       },
       {
         label   : 'Frozen Accounts',
         value   : stats.frozenAccounts ?? 0,
-        icon    : RiAlertLine,
-        iconColor : 'text-red-400',
-        iconBg  : 'bg-red-500/10',
       },
       {
         label   : "Today's Transactions",
         value   : stats.todayTransactions ?? 0,
-        icon    : RiExchangeLine,
-        iconColor : 'text-purple-400',
-        iconBg  : 'bg-purple-500/10',
       },
       {
         label   : 'Flagged Transactions',
         value   : stats.flaggedTransactions ?? 0,
-        icon    : RiFlagLine,
-        iconColor : 'text-orange-400',
-        iconBg  : 'bg-orange-500/10',
       },
       {
         label   : 'Open Tickets',
         value   : stats.pendingTickets ?? 0,
-        icon    : RiCustomerService2Line,
-        iconColor : 'text-brand-400',
-        iconBg  : 'bg-brand-500/10',
       },
       {
         label   : 'Total Volume',
@@ -977,9 +934,6 @@ export default function AdminDashboardPage() {
           if (vol >= 1000)     return `$${(vol / 1000).toFixed(0)}k`;
           return `$${vol.toFixed(0)}`;
         })(),
-        icon    : RiBarChartLine,
-        iconColor : 'text-emerald-400',
-        iconBg  : 'bg-emerald-500/10',
       },
     ];
   }, [stats]);
@@ -996,7 +950,7 @@ export default function AdminDashboardPage() {
       />
 
       {/* ── Page body ───────────────────────────────────────────────────── */}
-      <div className="space-y-6 pb-6">
+      <div className="space-y-4 sm:space-y-6 pb-6">
 
         {/* Error banner */}
         {error && (
@@ -1015,24 +969,14 @@ export default function AdminDashboardPage() {
 
         {/* ── KPI stat cards 4×2 grid ─────────────────────────────────── */}
         {loading && !stats ? (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="admin-card-grid grid grid-cols-2 sm:grid-cols-4 gap-4">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="glass-card p-5 h-28 skeleton" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {kpiCards.map((card, index) => (
-              <StatCard
-                key={card.label}
-                label={card.label}
-                value={card.value}
-                icon={card.icon}
-                iconColor={card.iconColor}
-                iconBg={card.iconBg}
-                index={index}
-              />
-            ))}
+          <div className="admin-card-grid grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {kpiCards.map(card => <StatCard key={card.label} {...card} />)}
           </div>
         )}
 

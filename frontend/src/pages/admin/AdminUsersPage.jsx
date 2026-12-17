@@ -40,14 +40,14 @@ export default function AdminUsersPage() {
         <button onClick={fetchUsers} className="btn-ghost"><RiRefreshLine /></button>
       </div>
 
-      <div className="glass-card p-4 flex items-center gap-3">
+      <div className="admin-page-toolbar glass-card p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1">
           <RiSearchLine className="absolute left-3.5 top-1/2 -translate-y-1/2 text-dark-300" />
-          <input type="text" placeholder="Search name, email, customer ID..."
+          <input type="search" aria-label="Search users" placeholder="Name, email or customer ID"
             value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
             className="input-field pl-10 py-2.5" />
         </div>
-        <select className="input-field w-auto" value={kycFilter} onChange={e => { setKycFilter(e.target.value); setPage(1); }}>
+        <select aria-label="KYC status" className="input-field w-full sm:w-auto" value={kycFilter} onChange={e => { setKycFilter(e.target.value); setPage(1); }}>
           <option value="">All KYC Status</option>
           {['pending','under_review','video_kyc_pending','approved','rejected'].map(s => (
             <option key={s} value={s}>{s.replace(/_/g,' ')}</option>
@@ -68,14 +68,15 @@ export default function AdminUsersPage() {
         {loading ? (
           <div className="p-8 text-center"><div className="spinner w-8 h-8 mx-auto" style={{ borderWidth: 3 }} /></div>
         ) : users.map(u => (
-          <div key={u.id} className="flex sm:grid sm:grid-cols-12 gap-4 items-center px-5 py-3.5 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02]">
-            <div className="sm:col-span-3 flex items-center gap-2.5">
+          <div key={u.id} className="flex sm:grid sm:grid-cols-12 gap-4 items-center px-3 sm:px-5 py-3 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02]">
+            <div className="flex-1 min-w-0 sm:col-span-3 flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-full bg-brand-500/15 flex items-center justify-center flex-shrink-0">
                 <span className="text-brand-400 text-xs font-bold">{u.first_name?.[0]}{u.last_name?.[0]}</span>
               </div>
               <div className="min-w-0">
                 <p className="text-white text-sm font-medium truncate">{u.first_name} {u.last_name}</p>
                 <p className="text-dark-400 text-xs truncate">{u.email}</p>
+                <p className="mt-1 sm:hidden text-xs text-dark-300 capitalize">{u.kyc_status?.replaceAll('_', ' ')}</p>
               </div>
             </div>
             <div className="hidden sm:block sm:col-span-2">
@@ -93,7 +94,8 @@ export default function AdminUsersPage() {
             </div>
             <div className="sm:col-span-1 flex justify-end">
               <Link to={`/admin/users/${u.id}`}
-                className="p-1.5 rounded-lg bg-brand-500/10 text-brand-400 hover:bg-brand-500/20 transition-colors">
+                aria-label={`Open ${u.first_name} ${u.last_name}`}
+                className="grid min-w-11 min-h-11 place-items-center rounded-lg bg-brand-500/10 text-brand-400 hover:bg-brand-500/20 transition-colors">
                 <RiArrowRightLine />
               </Link>
             </div>

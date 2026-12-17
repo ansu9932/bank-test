@@ -106,7 +106,7 @@ app.use(cors({
   // on its review request, and a preflight that doesn't allow the header makes
   // the browser hard-block the call as a CORS error (seen as "invalid or
   // expired link" even though the token was never checked).
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Registration-Token', 'X-Chat-Token', 'Cache-Control', 'Pragma'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Admin-Time', 'X-Admin-Signature', 'X-Admin-Files', 'X-Registration-Token', 'X-Chat-Token', 'Cache-Control', 'Pragma'],
 }));
 
 // ─── Body Parsing ─────────────────────────────────────────────────────────────
@@ -336,6 +336,10 @@ async function ensureActivationColumns() {
     admin_devices: {
       approved_ip: { type: DataTypes.STRING(50) },
       allow_ip_roaming: { type: DataTypes.BOOLEAN, defaultValue: false },
+      phone_login_key: { type: DataTypes.STRING(124) },
+      phone_action_key: { type: DataTypes.STRING(124) },
+      phone_admin_id: { type: DataTypes.UUID },
+      phone_clock: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
     },
   })) {
     const existing = await qi.describeTable(table);
