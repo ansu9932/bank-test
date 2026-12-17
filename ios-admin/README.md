@@ -6,7 +6,9 @@ Connect one unlocked iPhone to the Mac. Run from this checkout.
 bash ios-admin/install.sh
 ```
 
-Xcode needs a signed-in Apple development account. Trust the Mac, enable Developer Mode and trust the developer profile on the iPhone if prompted. Keep the signing team and bundle ID the same for in-place updates. The installer uses the current local native code. Published changes to the web panel load on the next unlock. To also publish a reviewed local web build to everyone on the production Worker, append `--publish-web`. This does not deploy backend changes or push Git commits.
+The installer starts pairing over USB even if Developer Mode is missing. Unlock the phone and tap **Trust** if asked. Reopen **Settings → Privacy & Security → Developer Mode**, turn it on, restart, then confirm on the iPhone. Run the same installer again. For pairing alone, use `bash ios-admin/install.sh --pair-only`.
+
+Xcode needs a signed-in Apple development account. Trust the developer profile on the iPhone if prompted. Keep the signing team and bundle ID the same for in-place updates. The installer uses the current local native code. Published changes to the web panel load on the next unlock. To also publish a reviewed local web build to everyone on the production Worker, append `--publish-web`. This does not deploy backend changes or push Git commits.
 
 On the first install from a new Mac, choose the PIN at the hidden Terminal prompt. The Mac login Keychain stores a salted PIN verifier for future installs. The installer transfers it separately from the app. An existing phone keeps its original PIN and retry counter. Keep your Mac and its backups secure. A four-digit PIN has only 10,000 possible values.
 

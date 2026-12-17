@@ -9,9 +9,10 @@ publish_web=false
 
 case "${1:-}" in
   '') ;;
+  --pair-only) exec /usr/bin/python3 "$app_dir/prepare_phone.py" --pair-only ;;
   --publish-web) publish_web=true ;;
   -h|--help)
-    printf 'Usage: bash ios-admin/install.sh [--publish-web]\n'
+    printf 'Usage: bash ios-admin/install.sh [--pair-only | --publish-web]\n'
     printf 'Optional overrides: ADMIN_IOS_DEVICE (iPhone UDID), ADMIN_IOS_TEAM (Xcode team ID).\n'
     exit 0
     ;;
@@ -20,41 +21,11 @@ esac
 
 umask 077
 mkdir -p "$build_dir"
-device_json="$(mktemp "$build_dir/devices.XXXXXX")"
+device_udid="$(/usr/bin/python3 "$app_dir/prepare_phone.py")"
+# A newly paired phone needs an on-device restart before we can sign/install.
+[[ -n "$device_udid" ]] || exit 0
 private_dir="$(mktemp -d "$build_dir/provision.XXXXXX")"
-trap 'rm -f "$device_json" "$private_dir/enrollment.bin"; rmdir "$private_dir"' EXIT
-xcrun devicectl list devices --json-output "$device_json" >/dev/null
-
-device_udid="$(/usr/bin/python3 - "$device_json" "${ADMIN_IOS_DEVICE:-}" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1]) as output:
-    devices = json.load(output)["result"]["devices"]
-
-requested = sys.argv[2]
-iphones = [
-    device for device in devices
-    if device.get("hardwareProperties", {}).get("deviceType") == "iPhone"
-    and device.get("hardwareProperties", {}).get("reality") == "physical"
-    and device.get("connectionProperties", {}).get("pairingState") == "paired"
-    and device.get("connectionProperties", {}).get("transportType") == "wired"
-    and (not requested or device["hardwareProperties"].get("udid") == requested)
-]
-
-if len(iphones) != 1:
-    if iphones:
-        for device in iphones:
-            print(device["deviceProperties"]["name"], device["hardwareProperties"]["udid"], file=sys.stderr)
-        sys.exit("More than one iPhone is connected. Set ADMIN_IOS_DEVICE to the target UDID.")
-    sys.exit("Connect and unlock your iPhone, then trust this Mac if prompted.")
-
-iphone = iphones[0]
-if iphone.get("deviceProperties", {}).get("developerModeStatus") == "disabled":
-    sys.exit("Enable Developer Mode in Settings > Privacy & Security on the iPhone.")
-print(iphone["hardwareProperties"]["udid"])
-PY
-)"
+trap 'rm -f "$private_dir/enrollment.bin"; rmdir "$private_dir"' EXIT
 
 team_id="${ADMIN_IOS_TEAM:-}"
 if [[ -z "$team_id" ]]; then
