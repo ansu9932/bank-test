@@ -11,3 +11,4 @@ backend/uploads/signatures/*
 !backend/uploads/.gitkeep
 .DS_Store
 Thumbs.db
+.wrangler/
