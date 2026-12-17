@@ -34,22 +34,7 @@ export function faceBox(landmarks) {
 }
 
 /**
- * Head yaw/pitch in degrees from the facial transformation matrix
- * (column-major 4x4). Positive yaw = user turned to THEIR left
- * (nose toward image-right in the un-mirrored frame).
- */
-export function poseFromMatrix(m) {
-  if (!m || m.length < 16) return null;
-  const r20 = m[2];
-  const r21 = m[6];
-  const r22 = m[10];
-  const yaw = Math.asin(Math.max(-1, Math.min(1, -r20))) * (180 / Math.PI);
-  const pitch = Math.atan2(r21, r22) * (180 / Math.PI);
-  return { yaw: -yaw, pitch };
-}
-
-/**
- * Geometry fallback for head pose (deterministic, mirror-safe since
+ * Geometry-based head pose (deterministic, mirror-safe since
  * it works on raw landmark coordinates).
  * yawRatio  > 0 → user turned to THEIR left; < 0 → their right.
  * pitchRatio: nose position between forehead(0) and chin(1);
@@ -69,21 +54,16 @@ export function poseFromLandmarks(lm) {
   };
 }
 
-/** Face width relative to frame width (uses cheek-to-cheek span). */
-export function faceWidthRatio(lm) {
-  return Math.abs(lm[RIGHT_EDGE].x - lm[LEFT_EDGE].x);
-}
-
 /**
  * Lightweight face "signature" — scale-invariant ratios used to
  * detect a face swap between steps (same session, different person).
  */
-export function faceSignature(lm) {
+export function faceSignature(lm, aspect = 1) {
   const span = Math.hypot(
-    lm[RIGHT_EDGE].x - lm[LEFT_EDGE].x,
+    (lm[RIGHT_EDGE].x - lm[LEFT_EDGE].x) * aspect,
     lm[RIGHT_EDGE].y - lm[LEFT_EDGE].y
   ) || 1e-6;
-  const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y) / span;
+  const d = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y) / span;
   return [
     d(LEFT_EYE_OUT, RIGHT_EYE_OUT),
     d(NOSE_TIP, CHIN),
@@ -102,12 +82,13 @@ export function signatureDistance(a, b) {
 }
 
 /** Average luminance (0..255) of a video frame, sampled small. */
-export function frameLuminance(video, canvas, size = 64) {
+export function frameLuminance(video, canvas, rect = null, size = 32) {
   if (!video.videoWidth) return 0;
-  canvas.width = size;
-  canvas.height = size;
+  if (canvas.width !== size) canvas.width = size;
+  if (canvas.height !== size) canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(video, 0, 0, size, size);
+  const { x, y, w, h } = rect || { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight };
+  ctx.drawImage(video, x, y, w, h, 0, 0, size, size);
   const { data } = ctx.getImageData(0, 0, size, size);
   let sum = 0;
   for (let i = 0; i < data.length; i += 4) {

@@ -39,8 +39,8 @@ export default function ConsentScreen({ onStart, starting, error }) {
           Video KYC Verification
         </h1>
         <p className="text-sm text-[#0A0A0A]/60 mt-2 leading-relaxed text-pretty">
-          Verify your identity in about 2 minutes. Everything runs securely
-          in your browser — your camera frames never leave this device.
+          Have your ID ready. Your browser checks the live camera feed on this device.
+          You’ll review the selfie and ID photo before sending them.
         </p>
       </div>
 
@@ -71,8 +71,8 @@ export default function ConsentScreen({ onStart, starting, error }) {
           className="mt-0.5 w-5 h-5 accent-[#DC2626] shrink-0"
         />
         <span className="text-sm text-[#0A0A0A]/80 leading-relaxed">
-          I consent to camera access and on-device biometric verification for
-          the purpose of identity verification.
+          I consent to camera access, on-device face checks, and submitting my
+          selfie and ID photo for identity verification.
         </span>
       </label>
 
@@ -102,7 +102,7 @@ export default function ConsentScreen({ onStart, starting, error }) {
 
       <p className="flex items-center justify-center gap-1.5 text-xs text-[#0A0A0A]/45 mt-4">
         <Lock size={12} aria-hidden="true" />
-        All biometric processing stays on your device.
+        Your live camera stream stays on this device.
       </p>
     </motion.div>
   );

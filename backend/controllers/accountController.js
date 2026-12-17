@@ -3,7 +3,7 @@ const { Op } = require('sequelize');
 const jwt = require('jsonwebtoken');
 const path = require('path');
 const fs = require('fs');
-const { User, Account, ActivationPayment, KYCDocument, OTP, SecureLink, Notification } = require('../models');
+const { sequelize, User, Account, ActivationPayment, KYCDocument, OTP, SecureLink, Session, Notification } = require('../models');
 const {
   generateCustomerID, generateAccountNumber, generateIFSC,
   generateSecureToken, getSecureLinkExpiry, hashValue, generateReferralCode, isExpired,
@@ -293,95 +293,90 @@ exports.submitVideoKYC = async (req, res) => {
   }
 };
 
-// ─── Cyber Video KYC — capture upload (image snapshot) ────────────────────────
-// Accepts the still ID/biometric snapshot produced by the CyberVideoKYC wizard.
-// Resolves the target user via EITHER:
-//   (a) an onboarding secure-link token in the body (pre-login flow), OR
-//   (b) a logged-in user's Bearer JWT (Authorization header).
-// When a user is resolved, it persists a KYCDocument and advances the user's
-// workflow record. When neither is present (standalone demo at /cyber-kyc with
-// no session), it still returns success so the wizard completes gracefully.
+// Save the chosen photos together so a retried upload cannot advance onboarding twice.
 exports.uploadKYCCapture = async (req, res) => {
+  const selfie = req.files?.selfie?.[0];
+  const primary = req.file || req.files?.document?.[0] || selfie;
+  const files = new Set([primary, selfie].filter(Boolean));
+  let stored = false;
+
   try {
-    // `.fields()` populates req.files; fall back to req.file for compatibility.
-    // The primary capture is the `document`; if only a `selfie` was sent, use it.
-    const captureFile = req.file
-      || req.files?.document?.[0]
-      || req.files?.selfie?.[0];
-    if (!captureFile) return badRequest(res, 'KYC capture image is required.');
-
-    // ── Resolve the user + (optional) secure link ──────────────────────────
-    let userId = null;
-    let link = null;
-
-    if (req.body.token) {
-      link = await SecureLink.findOne({
-        where: { token: req.body.token, purpose: 'video_kyc', used: false },
-      });
-      if (link && !isExpired(link.expires_at)) {
-        userId = link.user_id;
-      } else {
-        link = null; // expired/invalid → ignore, fall through to JWT/demo
-      }
+    if (!primary) return badRequest(res, 'KYC capture image is required.');
+    if ([...files].some((file) => !file.mimetype.startsWith('image/'))) {
+      return badRequest(res, 'Upload your selfie and ID as images.');
     }
 
-    if (!userId && req.headers.authorization?.startsWith('Bearer ')) {
-      const bearer = req.headers.authorization.split(' ')[1];
+    const token = req.body.token;
+    let link;
+    let userId;
+    if (token) {
+      link = await SecureLink.findOne({ where: { token, purpose: 'video_kyc' } });
+      if (!link) return linkError(res, 'INVALID_LINK', 'This verification link is invalid.');
+      if (isExpired(link.expires_at)) return linkError(res, 'EXPIRED_LINK', 'This verification link has expired.');
+      userId = link.user_id;
+    } else if (req.headers.authorization?.startsWith('Bearer ')) {
       try {
-        const decoded = jwt.verify(bearer, process.env.JWT_SECRET);
-        if (decoded?.userId) userId = decoded.userId;
-      } catch {
-        // invalid/expired JWT → ignore, fall through to demo acknowledgement
+        const decoded = jwt.verify(req.headers.authorization.slice(7), process.env.JWT_SECRET);
+        if (decoded.type === 'user' && decoded.userId && decoded.sessionId) {
+          const session = await Session.findOne({
+            where: { id: decoded.sessionId, user_id: decoded.userId, is_active: true },
+          });
+          if (session && (!session.expires_at || !isExpired(session.expires_at))) userId = decoded.userId;
+        }
+      } catch (err) {
+        if (!['JsonWebTokenError', 'TokenExpiredError', 'NotBeforeError'].includes(err.name)) throw err;
       }
     }
 
-    // ── Demo mode: no resolvable user. Acknowledge so the UI is never stuck. ─
     if (!userId) {
-      return success(res, { stored: false, mode: 'demo' },
-        'KYC capture received (demo mode — no linked account to update).');
+      return success(res, { stored: false, mode: 'demo' }, 'KYC capture received in demo mode.');
     }
 
-    // ── Persist the captured document ──────────────────────────────────────
-    await KYCDocument.create({
-      user_id: userId,
-      document_type: 'video_kyc', // reuse the valid enum value used by the workflow
-      file_path: captureFile.path,
-      file_name: captureFile.originalname,
-      file_size: captureFile.size,
-      mime_type: captureFile.mimetype,
+    const outcome = await sequelize.transaction(async (transaction) => {
+      const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!user) return 'invalid';
+      const currentLink = link ? await SecureLink.findByPk(link.id, { transaction, lock: transaction.LOCK.UPDATE }) : null;
+      if (link && (!currentLink || isExpired(currentLink.expires_at))) return 'expired';
+      if (user.video_kyc_completed) {
+        const document = await KYCDocument.findOne({
+          where: { user_id: userId, document_type: 'video_kyc' },
+          attributes: ['id', 'created_at'], order: [['created_at', 'DESC']], transaction,
+        });
+        return { existing: true, document };
+      }
+      if (currentLink?.used) return 'invalid';
+
+      const captures = [{ file: primary, type: 'video_kyc' }];
+      if (selfie && selfie !== primary) captures.push({ file: selfie, type: 'selfie' });
+      const [document] = await KYCDocument.bulkCreate(captures.map(({ file, type }) => ({
+        user_id: userId, document_type: type, file_path: file.path,
+        file_name: file.originalname, file_size: file.size, mime_type: file.mimetype,
+      })), { transaction });
+      await user.update({ video_kyc_completed: true, kyc_status: 'video_kyc_pending' }, { transaction });
+      if (currentLink) await currentLink.update({ used: true, used_at: new Date() }, { transaction });
+      await Notification.create({
+        user_id: userId, title: 'Video KYC submitted',
+        message: 'Your identity verification photos were received.', type: 'kyc', priority: 'high',
+      }, { transaction });
+      return { document };
     });
 
-    // ── Advance the user's workflow record ─────────────────────────────────
-    await User.update(
-      { video_kyc_completed: true, kyc_status: 'video_kyc_pending' },
-      { where: { id: userId } }
-    );
+    if (outcome === 'expired') return linkError(res, 'EXPIRED_LINK', 'This verification link has expired.');
+    if (outcome === 'invalid') return linkError(res, 'INVALID_LINK', 'This verification link is invalid or used.');
+    const receipt = { stored: true, reference: outcome.document?.id, submittedAt: outcome.document?.created_at };
+    if (outcome.existing) return success(res, receipt, 'Verification already submitted.');
 
-    if (link) await link.update({ used: true, used_at: new Date() });
+    stored = true;
     scheduleAccountSetup(userId);
-
-    await Notification.create({
-      user_id: userId,
-      title: 'Video KYC Submitted ✅',
-      message: 'Your biometric verification was received and is pending final review.',
-      type: 'kyc',
-      priority: 'high',
-    });
-
-    await createAuditLog({
-      userId,
-      action: 'CYBER_KYC_CAPTURE_SUBMITTED',
-      entityType: 'User',
-      entityId: userId,
-      ipAddress: req.ip,
-      status: 'success',
-      description: 'Cyber Video KYC still capture uploaded.',
-    });
-
-    return success(res, { stored: true }, 'KYC verification submitted successfully.');
+    await createAuditLog({ userId, action: 'CYBER_KYC_CAPTURE_SUBMITTED', ipAddress: req.ip, status: 'success' });
+    return success(res, receipt, 'KYC verification submitted successfully.');
   } catch (err) {
-    logger.error(`Cyber KYC capture upload error: ${err.message}`);
-    return error(res, 'Failed to process KYC capture.');
+    logger.error(`Cyber KYC capture upload error: ${err.name}`);
+    return error(res, 'Failed to process KYC capture. Please try again.');
+  } finally {
+    if (!stored) {
+      await Promise.allSettled([...files].map((file) => fs.promises.unlink(file.path)));
+    }
   }
 };
 

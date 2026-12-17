@@ -6,8 +6,8 @@ import { Loader2, ShieldCheck, ScanText, Camera, ArrowRight, Lock } from 'lucide
 import api from '../../services/api';
 import ExpiredLinkPage from '../../components/ExpiredLinkPage';
 import useFaceLandmarker from './useFaceLandmarker';
-import { preprocessIdImage, binarizeIdImage } from './faceMath';
-import { parseIndianId, mergeParsedId } from './idParser';
+import { readId } from './readId';
+import { cameraErrorMessage, openCamera, stopCamera } from './camera';
 import StepProgress from './StepProgress';
 import ConsentScreen from './ConsentScreen';
 import FaceScanStep from './FaceScanStep';
@@ -43,25 +43,6 @@ const PHASE_STEP = {
   done: 6,
 };
 
-function describeCameraError(err) {
-  const name = err?.name || '';
-  switch (name) {
-    case 'NotAllowedError':
-    case 'SecurityError':
-      return 'Camera is blocked for this site. Tap the lock (or info) icon next to the address bar → Permissions → Camera → Allow, then reload. Enabling the camera in phone Settings alone is not enough — browsers block it per website.';
-    case 'NotFoundError':
-    case 'DevicesNotFoundError':
-    case 'OverconstrainedError':
-      return 'No usable camera was found on this device. Please try a device with a working camera.';
-    case 'NotReadableError':
-    case 'TrackStartError':
-    case 'AbortError':
-      return 'Your camera is busy or in use by another app. Close other camera apps and tabs, then retry.';
-    default:
-      return 'Unable to access the camera. Check this site\u2019s camera permission (lock icon → Permissions → Camera → Allow), then retry.';
-  }
-}
-
 // Email/social in-app WebViews frequently block getUserMedia.
 function isInAppBrowser() {
   if (typeof navigator === 'undefined') return false;
@@ -84,12 +65,15 @@ export default function VideoKYC() {
   const isProduction = Boolean(token);
 
   const [linkState, setLinkState] = useState(token ? 'checking' : 'valid');
+  const [linkAttempt, setLinkAttempt] = useState(0);
   const [phase, setPhase] = useState('consent');
   const [stepIndex, setStepIndex] = useState(0);
   const [camError, setCamError] = useState('');
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [ocrEmpty, setOcrEmpty] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [receipt, setReceipt] = useState(null);
 
   // Captured biometrics live ONLY in memory (never localStorage).
   const [selfie, setSelfie] = useState(null);
@@ -99,8 +83,12 @@ export default function VideoKYC() {
   const [idTypeLabel, setIdTypeLabel] = useState('');
 
   const streamRef = useRef(null);
+  const cameraAttempt = useRef(0);
+  const extraction = useRef(null);
+  const submitRequest = useRef(null);
+  const [stream, setStream] = useState(null);
   const lastActivityRef = useRef(Date.now());
-  const { landmarkerRef, status: lmStatus } = useFaceLandmarker(phase === 'face' || phase === 'consent');
+  const { landmarkerRef, status: lmStatus, tryAgain: retryFaceEngine } = useFaceLandmarker(phase === 'face');
 
   const inApp = isInAppBrowser();
   const [linkCopied, setLinkCopied] = useState(false);
@@ -111,12 +99,21 @@ export default function VideoKYC() {
   }, []);
 
   const stopStream = useCallback(() => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
+    cameraAttempt.current += 1;
+    stopCamera(streamRef.current);
     streamRef.current = null;
+    setStream(null);
   }, []);
 
   const wipeSession = useCallback((message) => {
     stopStream();
+    extraction.current?.abort();
+    submitRequest.current?.abort();
+    submitRequest.current = null;
+    setStarting(false);
+    setSubmitting(false);
+    setSubmitError('');
+    setReceipt(null);
     setSelfie(null);
     setIdPhoto(null);
     setDetails({ fullName: '', dob: '', idNumber: '' });
@@ -129,13 +126,21 @@ export default function VideoKYC() {
 
   /* Token interceptor — validate the secure link before the wizard. */
   useEffect(() => {
-    if (!token) return undefined;
-    let active = true;
-    api.get(`/account/verify-video-kyc/${token}`)
-      .then(() => { if (active) setLinkState('valid'); })
-      .catch(() => { if (active) setLinkState('expired'); });
-    return () => { active = false; };
-  }, [token]);
+    if (!token) {
+      setLinkState('valid');
+      return undefined;
+    }
+    const controller = new AbortController();
+    setLinkState('checking');
+    api.get(`/account/verify-video-kyc/${token}`, { signal: controller.signal })
+      .then(() => { if (!controller.signal.aborted) setLinkState('valid'); })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        const code = err.response?.data?.errorType;
+        setLinkState(['INVALID_LINK', 'EXPIRED_LINK'].includes(code) ? 'expired' : 'unavailable');
+      });
+    return () => controller.abort();
+  }, [token, linkAttempt]);
 
   /* Session inactivity timeout — wipe all captured data (security). */
   useEffect(() => {
@@ -155,130 +160,100 @@ export default function VideoKYC() {
   }, [phase, wipeSession]);
 
   /* Stop camera + wipe on unmount. */
-  useEffect(() => () => stopStream(), [stopStream]);
+  useEffect(() => () => {
+    cameraAttempt.current += 1;
+    stopCamera(streamRef.current);
+    streamRef.current = null;
+    extraction.current?.abort();
+    submitRequest.current?.abort();
+  }, []);
 
   /* Camera pings keep the activity clock fresh during hands-free steps. */
   useEffect(() => { lastActivityRef.current = Date.now(); }, [phase]);
 
-  /* ── Step 0 → 1: consent + camera permission ─────────────── */
   const startVerification = useCallback(async () => {
+    stopStream();
+    const attempt = cameraAttempt.current;
     setCamError('');
-    // HTTPS-only guard: camera requires a secure context.
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setCamError('This flow requires a secure (https) connection. Open the link in Chrome or Safari over https.');
-      return;
-    }
     setStarting(true);
-    const attempts = [
-      { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-      { video: true, audio: false },
-    ];
-    let media = null;
-    let lastErr = null;
-    for (const constraints of attempts) {
-      try {
-        media = await navigator.mediaDevices.getUserMedia(constraints);
-        break;
-      } catch (e) {
-        lastErr = e;
-        if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') break;
-      }
-    }
-    setStarting(false);
-    if (!media) {
-      setCamError(describeCameraError(lastErr));
-      return;
-    }
-    streamRef.current = media;
-    goPhase('face');
-  }, [goPhase]);
-
-  /* ── Step 3: selfie captured ─────────────────────────────── */
-  const handleSelfie = useCallback((dataURL) => {
-    setSelfie(dataURL);
-    goPhase('selfie-review');
-  }, [goPhase]);
-
-  const retakeSelfie = useCallback(async () => {
-    setSelfie(null);
-    if (!streamRef.current || !streamRef.current.active) {
-      try {
-        streamRef.current = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'user' } }, audio: false,
-        });
-      } catch (e) {
-        setCamError(describeCameraError(e));
-        goPhase('consent');
+    try {
+      const media = await openCamera('user');
+      if (attempt !== cameraAttempt.current) {
+        stopCamera(media);
         return;
       }
-    }
-    goPhase('face');
-  }, [goPhase]);
-
-  /* ── Step 4: ID captured → OCR ───────────────────────────── */
-  const handleIdCaptured = useCallback(async (dataURL) => {
-    setIdPhoto(dataURL);
-    stopStream(); // front stream no longer needed
-    goPhase('extracting');
-    try {
-      // Tesseract is lazy-loaded only when the ID step is reached.
-      const { createWorker } = await import('tesseract.js');
-      const worker = await createWorker('eng');
-      await worker.setParameters({
-        preserve_interword_spaces: '1',
-        user_defined_dpi: '300',
-      });
-
-      // Build the image variants (each pass reads text the others miss):
-      //   1. grayscale + contrast-stretched (best on shadows/low contrast)
-      //   2. Otsu-binarized pure B/W (best on printed labels + numbers)
-      //   3. raw capture (best when preprocessing over-corrects)
-      const variants = [];
-      try { variants.push(await preprocessIdImage(dataURL)); } catch { /* skip */ }
-      try { variants.push(await binarizeIdImage(dataURL)); } catch { /* skip */ }
-      variants.push(dataURL);
-
-      // Auto-detects which of the 5 Indian IDs (Aadhaar / PAN / Voter /
-      // Passport / DL) was scanned and parses per that document's layout.
-      // Each pass fills in fields the previous passes missed; stops early
-      // once name + DOB + ID number are all extracted.
-      let parsed = { idType: 'unknown', fullName: '', dob: '', idNumber: '' };
-      for (const image of variants) {
-        try {
-          const pass = await worker.recognize(image);
-          parsed = mergeParsedId(parsed, parseIndianId(pass?.data?.text));
-        } catch { /* keep previous results */ }
-        if (parsed.fullName && parsed.dob && parsed.idNumber && parsed.idType !== 'unknown') break;
+      streamRef.current = media;
+      setStream(media);
+      goPhase('face');
+      setStepIndex(1);
+    } catch (err) {
+      if (attempt === cameraAttempt.current) {
+        setCamError(cameraErrorMessage(err));
+        goPhase('consent');
       }
-      await worker.terminate();
-
-      const empty = !parsed.fullName && !parsed.dob && !parsed.idNumber;
-      setOcrEmpty(empty);
-      setIdType(parsed.idType);
-      setIdTypeLabel(parsed.idType !== 'unknown' ? parsed.idTypeLabel : '');
-      setDetails((d) => ({
-        fullName: parsed.fullName || d.fullName,
-        dob: parsed.dob || d.dob,
-        idNumber: parsed.idNumber || d.idNumber,
-      }));
-    } catch {
-      setOcrEmpty(true);
+    } finally {
+      if (attempt === cameraAttempt.current) setStarting(false);
     }
-    goPhase('review');
   }, [goPhase, stopStream]);
 
+  const handleSelfie = useCallback((image) => {
+    stopStream();
+    setSelfie(image);
+    setSubmitError('');
+    goPhase('selfie-review');
+  }, [goPhase, stopStream]);
+
+  const retakeSelfie = useCallback(() => {
+    setSelfie(null);
+    startVerification();
+  }, [startVerification]);
+
+  const handleIdCaptured = useCallback(async (image) => {
+    extraction.current?.abort();
+    const controller = new AbortController();
+    extraction.current = controller;
+    setIdPhoto(image);
+    setOcrEmpty(false);
+    setSubmitError('');
+    goPhase('extracting');
+
+    const parsed = await readId(image, controller.signal);
+    if (controller.signal.aborted || extraction.current !== controller) return;
+
+    setOcrEmpty(parsed.idType === 'unknown' && !parsed.idNumber);
+    setIdType(parsed.idType);
+    setIdTypeLabel(parsed.idType !== 'unknown' ? parsed.idTypeLabel : '');
+    setDetails({ fullName: parsed.fullName, dob: parsed.dob, idNumber: parsed.idNumber });
+    extraction.current = null;
+    goPhase('review');
+  }, [goPhase]);
+
   const rescanId = useCallback(() => {
+    extraction.current?.abort();
+    extraction.current = null;
     setIdPhoto(null);
+    setIdType('unknown');
+    setIdTypeLabel('');
+    setDetails({ fullName: '', dob: '', idNumber: '' });
+    setOcrEmpty(false);
+    setSubmitError('');
     goPhase('id-scan');
   }, [goPhase]);
 
-  /* ── Step 5 → 6: submit to backend ───────────────────────── */
+  const finishReading = useCallback(() => {
+    extraction.current?.abort();
+    extraction.current = null;
+    setOcrEmpty(true);
+    goPhase('review');
+  }, [goPhase]);
+
   const submitKYC = useCallback(async () => {
-    if (!idPhoto || !selfie) {
-      toast.error('Missing captures — please retake.');
-      return;
-    }
+    if (submitRequest.current || !idPhoto || !selfie) return;
+
+    const controller = new AbortController();
+    submitRequest.current = controller;
     setSubmitting(true);
+    setSubmitError('');
     try {
       const form = new FormData();
       form.append('document', new File([dataURLToBlob(idPhoto)], `video-kyc-${Date.now()}.jpg`, { type: 'image/jpeg' }));
@@ -287,34 +262,42 @@ export default function VideoKYC() {
       form.append('details', JSON.stringify({ ...details, idType, idTypeLabel }));
 
       const { data } = await api.post('/account/kyc/upload', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        headers: { 'Content-Type': 'multipart/form-data' }, signal: controller.signal,
       });
-      const stored = data?.data?.stored;
-      if (data?.success && (stored || !isProduction)) {
-        toast.success('Identity verification submitted.');
+      if (controller.signal.aborted) return;
+      if (data?.success && (data.data?.stored || !isProduction)) {
+        setReceipt(data.data);
+        setSelfie(null);
+        setIdPhoto(null);
+        toast.success(data.data?.stored ? 'Verification photos submitted.' : 'Practice scan complete.');
         goPhase('done');
-      } else if (isProduction && stored === false) {
-        toast.error('Your verification link has expired. Please request a new one.');
+      } else if (isProduction && data?.data?.stored === false) {
         setLinkState('expired');
       } else {
-        goPhase('done');
+        setSubmitError('Upload could not be confirmed. Try again.');
       }
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Upload could not be confirmed.';
-      toast.error(msg);
+      if (controller.signal.aborted) return;
+      const code = err.response?.data?.errorType;
+      if (code === 'EXPIRED_LINK' || code === 'INVALID_LINK') setLinkState('expired');
+      else setSubmitError(err.response?.data?.message || 'Upload could not be confirmed. Try again.');
     } finally {
-      setSubmitting(false);
+      if (submitRequest.current === controller) {
+        submitRequest.current = null;
+        if (!controller.signal.aborted) setSubmitting(false);
+      }
     }
-  }, [idPhoto, selfie, token, details, isProduction, goPhase]);
+  }, [idPhoto, selfie, token, details, idType, idTypeLabel, isProduction, goPhase]);
 
   const finish = useCallback(() => navigate('/login', { replace: true }), [navigate]);
 
-  const copyKycLink = useCallback(() => {
+  const copyKycLink = useCallback(async () => {
     try {
-      navigator.clipboard?.writeText(window.location.href);
+      await navigator.clipboard.writeText(window.location.href);
       setLinkCopied(true);
-      setTimeout(() => setLinkCopied(false), 2500);
-    } catch { /* clipboard unavailable */ }
+    } catch {
+      toast.error('Could not copy this link. Copy the address from your browser.');
+    }
   }, []);
 
   /* ── Render gates ────────────────────────────────────────── */
@@ -327,12 +310,23 @@ export default function VideoKYC() {
     );
   }
   if (linkState === 'expired') return <ExpiredLinkPage type="video-kyc" />;
+  if (linkState === 'unavailable') {
+    return (
+      <main className="vkyc min-h-[100dvh] bg-white grid place-items-center p-5">
+        <div className="max-w-sm text-center space-y-4">
+          <h1 className="vkyc-heading text-xl font-semibold">Couldn’t check the verification link</h1>
+          <p>Check your connection and try again.</p>
+          <button type="button" className="btn-primary" onClick={() => setLinkAttempt((value) => value + 1)}>Try again</button>
+        </div>
+      </main>
+    );
+  }
 
   const dark = DARK_PHASES.has(phase);
 
   return (
     <div
-      className={`vkyc flex flex-col ${dark ? 'vkyc-dark h-[100dvh] overflow-hidden' : 'bg-white min-h-[100dvh]'}`}
+      className={`vkyc flex flex-col ${dark ? 'vkyc-dark min-h-[100dvh]' : 'bg-white min-h-[100dvh]'}`}
       style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       {inApp && (
@@ -365,7 +359,7 @@ export default function VideoKYC() {
       </div>
 
       {/* Main */}
-      <main className="flex-1 min-h-0 flex flex-col">
+      <main className="flex-1 flex flex-col">
         <AnimatePresence mode="wait">
           {phase === 'consent' && (
             <ConsentScreen key="consent" onStart={startVerification} starting={starting} error={camError} />
@@ -374,11 +368,13 @@ export default function VideoKYC() {
           {phase === 'face' && (
             <motion.div key="face" className="flex-1 flex flex-col" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <FaceScanStep
-                stream={streamRef.current}
+                stream={stream}
                 landmarkerRef={landmarkerRef}
                 lmStatus={lmStatus}
                 onSelfie={handleSelfie}
                 onStage={setStepIndex}
+                onRetryCamera={startVerification}
+                onRetryEngine={retryFaceEngine}
               />
             </motion.div>
           )}
@@ -387,7 +383,7 @@ export default function VideoKYC() {
             <motion.div
               key="selfie-review"
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}
-              className="w-full max-w-sm mx-auto px-4 text-center"
+              className="w-full max-w-sm mx-auto px-4 pb-6 text-center"
             >
               <h2 className="vkyc-heading text-2xl font-bold text-[#0A0A0A] mb-1">Selfie captured</h2>
               <p className="text-sm text-[#0A0A0A]/60 mb-5">Make sure your face is clear and well lit.</p>
@@ -397,12 +393,14 @@ export default function VideoKYC() {
               <div className="flex gap-3">
                 <button
                   onClick={retakeSelfie}
+                  disabled={starting}
                   className="flex-1 min-h-[50px] rounded-xl border-2 border-[#0A0A0A]/15 text-[#0A0A0A] font-semibold text-sm flex items-center justify-center gap-2 hover:border-[#DC2626] hover:text-[#DC2626] transition-colors"
                 >
                   <Camera size={16} aria-hidden="true" /> Retake
                 </button>
                 <button
-                  onClick={() => goPhase('id-scan')}
+                  onClick={() => goPhase(idPhoto ? 'review' : 'id-scan')}
+                  disabled={starting}
                   className="flex-1 min-h-[50px] rounded-xl bg-[#DC2626] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
                 >
                   Continue <ArrowRight size={16} aria-hidden="true" />
@@ -435,8 +433,9 @@ export default function VideoKYC() {
                 Extracting details…
               </p>
               <p className="text-sm text-[#0A0A0A]/55 text-center max-w-xs leading-relaxed">
-                Reading your ID on-device with OCR. This takes a few seconds.
+                Reading your ID on this device. You can continue to review the photo without waiting for text recognition.
               </p>
+              <button type="button" onClick={finishReading} className="min-h-[44px] px-4 rounded-lg border border-[#0A0A0A]/20 text-sm font-semibold">Continue to photo review</button>
             </motion.div>
           )}
 
@@ -446,19 +445,21 @@ export default function VideoKYC() {
               selfie={selfie}
               idPhoto={idPhoto}
               idTypeLabel={idTypeLabel}
+              ocrEmpty={ocrEmpty}
+              error={submitError}
               onRetakeSelfie={retakeSelfie}
               onRescanId={rescanId}
               onSubmit={submitKYC}
-              submitting={submitting}
+              submitting={submitting || starting}
             />
           )}
 
-          {phase === 'done' && <SuccessScreen key="done" details={details} onFinish={finish} />}
+          {phase === 'done' && <SuccessScreen key="done" receipt={receipt} onFinish={finish} />}
         </AnimatePresence>
       </main>
 
-      <footer className={`shrink-0 text-center text-[10px] tracking-[0.25em] uppercase py-2.5 sm:py-4 px-4 ${dark ? 'text-white/30' : 'text-[#0A0A0A]/30'}`}>
-        Alister Bank · Biometric data never leaves this device
+      <footer className={`shrink-0 text-center text-xs py-3 px-4 ${dark ? 'text-white/75' : 'text-[#0A0A0A]/65'}`}>
+        Camera checks run on your device. Only the photos you submit are uploaded.
       </footer>
     </div>
   );

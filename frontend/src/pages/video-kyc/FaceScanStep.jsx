@@ -1,503 +1,314 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Eye, Loader2, ScanFace,
-} from 'lucide-react';
-import {
-  faceBox, faceWidthRatio, poseFromLandmarks, poseFromMatrix,
-  faceSignature, signatureDistance, frameLuminance,
-} from './faceMath';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Eye, Loader2, RefreshCw } from 'lucide-react';
+import { faceBox, faceSignature, frameLuminance, poseFromLandmarks, signatureDistance } from './faceMath';
+import { previewRectToVideo, videoHasFrame } from './camera';
+import useCameraPreview from './useCameraPreview';
 
-/* ── Tunables ────────────────────────────────────────────────── */
-const HOLD_MS = 1000;          // stable hold before positioning passes
-const CHALLENGE_HOLD_MS = 350; // pose must be held to count
-const CHALLENGE_TIMEOUT = 10000;
-const CHALLENGE_COUNT = 2;     // random subset — enough for liveness, less user effort
-const CENTER_TOLERANCE = 0.16; // face center vs circle center (normalized)
-const MIN_WIDTH = 0.19;        // face width / frame width
-const MAX_WIDTH = 0.62;
-const MIN_LUMA = 45;           // average luminance floor
-const YAW_RATIO = 0.12;        // geometry yaw threshold (gentler turn passes)
-const PITCH_UP = 0.46;         // nose above this ratio = looking up
-const PITCH_DOWN = 0.63;       // below = looking down
-const BLINK_CLOSE = 0.5;
-const BLINK_OPEN = 0.25;
-const SWAP_THRESHOLD = 0.28;   // face-signature distance = different person
-
+const FACE_HOLD_MS = 850;
+const POSE_HOLD_MS = 260;
+const COUNTDOWN_MS = 3000;
+const MIN_LUMA = 45;
 const CHALLENGES = {
-  left: { label: 'Turn your head LEFT', icon: ArrowLeft },
-  right: { label: 'Turn your head RIGHT', icon: ArrowRight },
-  up: { label: 'Look UP', icon: ArrowUp },
-  down: { label: 'Look DOWN', icon: ArrowDown },
+  left: { label: 'Turn slightly to your left', icon: ArrowLeft, axis: 'yawRatio', direction: 1 },
+  right: { label: 'Turn slightly to your right', icon: ArrowRight, axis: 'yawRatio', direction: -1 },
+  up: { label: 'Tilt your chin up', icon: ArrowUp, axis: 'pitchRatio', direction: -1 },
+  down: { label: 'Tilt your chin down', icon: ArrowDown, axis: 'pitchRatio', direction: 1 },
 };
 
-// Random subset + order per session (defeats replay recordings) while
-// keeping the flow short and easy for the user.
-function shuffledChallenges() {
+function pickChallenges() {
   const keys = Object.keys(CHALLENGES);
-  for (let i = keys.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [keys[i], keys[j]] = [keys[j], keys[i]];
-  }
-  return keys.slice(0, CHALLENGE_COUNT);
+  const first = keys.splice(Math.floor(Math.random() * keys.length), 1)[0];
+  return [first, keys[Math.floor(Math.random() * keys.length)]];
 }
 
-function getBlend(categories, name) {
-  const c = categories?.find((x) => x.categoryName === name);
-  return c ? c.score : 0;
+const INITIAL_GUIDANCE = 'Center your face in the outline';
+
+function poseDelta(pose, neutral) {
+  return { yawRatio: pose.yawRatio - neutral.yawRatio, pitchRatio: pose.pitchRatio - neutral.pitchRatio };
 }
 
-/**
- * Steps 1–3 of the vKYC flow on a single camera surface:
- *  positioning (circle guide) → randomized liveness challenges →
- *  blink detection → 3-2-1 countdown → auto selfie capture.
- */
-export default function FaceScanStep({ stream, landmarkerRef, lmStatus, onSelfie, onStage }) {
+function nearNeutral(pose) {
+  return Math.abs(pose.yawRatio) < 0.065 && Math.abs(pose.pitchRatio) < 0.06;
+}
+
+function checkFraming(box, guide, video) {
+  const width = box.w * video.videoWidth / guide.w;
+  const height = box.h * video.videoHeight / guide.h;
+  const x = (box.cx * video.videoWidth - guide.x) / guide.w;
+  const y = (box.cy * video.videoHeight - guide.y) / guide.h;
+  if (width > 0.94 || height > 1) return 'Move a little farther away';
+  if (width < 0.33 || height < 0.45) return 'Move a little closer';
+  if (Math.abs(x - 0.5) > 0.17 || Math.abs(y - 0.5) > 0.16) return INITIAL_GUIDANCE;
+  return '';
+}
+
+export default function FaceScanStep({ stream, landmarkerRef, lmStatus, onSelfie, onStage, onRetryCamera, onRetryEngine }) {
   const videoRef = useRef(null);
-  const lumaCanvasRef = useRef(document.createElement('canvas'));
-  const snapCanvasRef = useRef(document.createElement('canvas'));
-
-  const [phase, setPhase] = useState('positioning'); // positioning | liveness | blink | countdown
-  const [guidance, setGuidance] = useState('Position your face inside the circle');
-  const [ringProgress, setRingProgress] = useState(0); // 0..1
-  const [ringState, setRingState] = useState('fail');  // fail | adjusting | ok
-  const [challengeKey, setChallengeKey] = useState(null);
-  const [challengeIndex, setChallengeIndex] = useState(0);
-  const [challengeTotal, setChallengeTotal] = useState(4);
+  const guideRef = useRef(null);
+  const [stage, setStage] = useState('positioning');
+  const [hint, setHint] = useState(INITIAL_GUIDANCE);
+  const [progress, setProgress] = useState(0);
+  const [direction, setDirection] = useState(null);
   const [count, setCount] = useState(3);
-  const [flash, setFlash] = useState(false);
+  const [error, setError] = useState('');
+  const [scanAttempt, setScanAttempt] = useState(0);
+  const { preview, retry } = useCameraPreview(videoRef, stream);
 
-  // Mutable loop state (avoids re-renders inside rAF)
-  const S = useRef({
-    phase: 'positioning',
-    holdStart: 0,
-    challenges: [],
-    ci: 0,
-    challengeStart: 0,
-    poseHoldStart: 0,
-    blinkClosed: false,
-    lastLumaCheck: 0,
-    luma: 128,
-    faceLostAt: 0,
-    signature: null,
-    lastSwapCheck: 0,
-    countdownStart: 0,
-    lastGuidance: '',
-    slow: false,
-    lenient: false,
-    frame: 0,
-    paused: false,
-    captured: false,
-  });
-
-  const setPhaseBoth = useCallback((p) => {
-    S.current.phase = p;
-    setPhase(p);
-    if (p === 'positioning') onStage(1);
-    if (p === 'liveness') onStage(2);
-    if (p === 'blink' || p === 'countdown') onStage(3);
-  }, [onStage]);
-
-  const say = useCallback((text) => {
-    if (S.current.lastGuidance !== text) {
-      S.current.lastGuidance = text;
-      setGuidance(text);
-    }
-  }, []);
-
-  const resetToPositioning = useCallback((message) => {
-    S.current.holdStart = 0;
-    S.current.poseHoldStart = 0;
-    S.current.signature = null;
-    setRingProgress(0);
-    setPhaseBoth('positioning');
-    if (message) say(message);
-  }, [setPhaseBoth, say]);
-
-  // Bind stream
   useEffect(() => {
-    const v = videoRef.current;
-    if (v && stream && v.srcObject !== stream) {
-      v.srcObject = stream;
-      const p = v.play();
-      if (p?.catch) p.catch(() => {});
-    }
-  }, [stream]);
+    if (lmStatus !== 'ready' || preview !== 'ready') return undefined;
 
-  // Pause on tab switch; resume with re-positioning (spec requirement).
-  useEffect(() => {
-    const onVis = () => {
-      if (document.hidden) {
-        S.current.paused = true;
-      } else {
-        S.current.paused = false;
-        resetToPositioning('Welcome back — position your face in the circle');
-      }
+    const sample = document.createElement('canvas');
+    const state = {
+      phase: 'positioning', hold: 0, challengeAt: 0, challengeIndex: 0, challenges: [],
+      neutral: null, signature: null, missingSince: 0, blinkClosed: false, countdown: 0,
     };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [resetToPositioning]);
+    let frame;
+    let previousTime = -1;
+    let lastRun = 0;
+    let lastLightCheck = 0;
+    let luminance = 128;
+    let failures = 0;
+    let captured = false;
+    let previousHint = '';
+    let previousProgress = -1;
 
-  const captureSelfie = useCallback(() => {
-    const v = videoRef.current;
-    const c = snapCanvasRef.current;
-    if (!v || !v.videoWidth || S.current.captured) return;
-    S.current.captured = true;
-    c.width = v.videoWidth;
-    c.height = v.videoHeight;
-    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-    const dataURL = c.toDataURL('image/jpeg', 0.92);
-    setFlash(true);
-    setTimeout(() => {
-      onSelfie(dataURL, S.current.signature);
-    }, 350);
-  }, [onSelfie]);
+    function say(message) {
+      if (previousHint !== message) { previousHint = message; setHint(message); }
+    }
+    function showProgress(value) {
+      const rounded = Math.round(Math.max(0, Math.min(1, value)) * 20) / 20;
+      if (previousProgress !== rounded) { previousProgress = rounded; setProgress(rounded); }
+    }
+    function phase(next, label, message) {
+      state.phase = next;
+      state.hold = 0;
+      setStage(next);
+      onStage(label);
+      showProgress(0);
+      say(message);
+    }
+    function reset(message = INITIAL_GUIDANCE) {
+      state.neutral = null;
+      state.signature = null;
+      state.countdown = 0;
+      state.missingSince = 0;
+      setDirection(null);
+      phase('positioning', 1, message);
+    }
+    function visibilityChanged() {
+      if (!document.hidden) reset();
+    }
 
-  /* ── Main detection loop ─────────────────────────────────── */
-  useEffect(() => {
-    if (lmStatus !== 'ready') return undefined;
-    let raf = 0;
-    let lastVideoTime = -1;
+    function capture(video, rect) {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1440 / Math.max(rect.w, rect.h));
+      canvas.width = Math.round(rect.w * scale);
+      canvas.height = Math.round(rect.h * scale);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Canvas unavailable');
+      context.drawImage(video, rect.x, rect.y, rect.w, rect.h, 0, 0, canvas.width, canvas.height);
+      const image = canvas.toDataURL('image/jpeg', 0.92);
+      if (!image.startsWith('data:image/jpeg')) throw new Error('No selfie decoded');
+      captured = true;
+      onSelfie(image);
+    }
 
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
-      const st = S.current;
-      const v = videoRef.current;
-      const lm = landmarkerRef.current;
-      if (st.paused || st.captured || !v || !lm || v.readyState < 2) return;
-      if (v.currentTime === lastVideoTime) return;
-      lastVideoTime = v.currentTime;
-
-      // Slow-device fallback: halve detection FPS if inference is heavy.
-      st.frame += 1;
-      if (st.slow && st.frame % 2 === 1) return;
-
-      const t0 = performance.now();
-      let res;
-      try {
-        res = lm.detectForVideo(v, t0);
-      } catch {
-        return;
+    function assess(now, video, guide, result) {
+      if (now - lastLightCheck > 450) {
+        lastLightCheck = now;
+        luminance = frameLuminance(video, sample, guide);
       }
-      if (performance.now() - t0 > 90) st.slow = true;
-
-      const now = performance.now();
-      const faces = res.faceLandmarks || [];
-
-      /* Countdown phase: just require the face to stay present. */
-      if (st.phase === 'countdown') {
-        if (faces.length !== 1) {
-          resetToPositioning('Face lost — let’s re-center and try again');
-          return;
-        }
-        const remaining = 3 - Math.floor((now - st.countdownStart) / 1000);
-        if (remaining <= 0) captureSelfie();
-        else setCount(remaining);
-        return;
-      }
-
-      /* No face */
-      if (faces.length === 0) {
-        if (!st.faceLostAt) st.faceLostAt = now;
-        setRingState('fail');
-        say('Position your face inside the circle');
-        // During liveness/blink a vanished face restarts liveness (anti-spoof).
-        if (st.phase !== 'positioning' && now - st.faceLostAt > 1200) {
-          resetToPositioning('Face left the frame — restarting checks');
-        }
-        st.holdStart = 0;
-        setRingProgress(0);
-        return;
-      }
-
-      /* Multiple faces — reject (security requirement). */
+      const faces = result.faceLandmarks || [];
       if (faces.length > 1) {
-        setRingState('fail');
-        say('Only one face should be visible');
-        if (st.phase !== 'positioning') resetToPositioning('Multiple faces detected — restarting checks');
-        st.holdStart = 0;
-        setRingProgress(0);
+        reset('Only one person should be in the frame');
         return;
       }
-
-      st.faceLostAt = 0;
+      if (faces.length !== 1 || luminance < MIN_LUMA) {
+        state.hold = 0;
+        state.countdown = 0;
+        showProgress(0);
+        const message = luminance < MIN_LUMA ? 'Face a light source so your face is visible' : INITIAL_GUIDANCE;
+        if (!state.missingSince) state.missingSince = now;
+        if (state.phase !== 'positioning' && now - state.missingSince > 950) reset(message);
+        else say(message);
+        return;
+      }
+      state.missingSince = 0;
       const landmarks = faces[0];
       const box = faceBox(landmarks);
-      const width = faceWidthRatio(landmarks);
+      const framing = checkFraming(box, guide, video);
+      const pose = poseFromLandmarks(landmarks);
+      const aspect = video.videoWidth / video.videoHeight;
 
-      // Lighting check (throttled to ~2/s)
-      if (now - st.lastLumaCheck > 500) {
-        st.lastLumaCheck = now;
-        st.luma = frameLuminance(v, lumaCanvasRef.current);
-      }
-
-      // Face-swap detection between steps (compare landmark signatures).
-      if (st.signature && now - st.lastSwapCheck > 1000) {
-        st.lastSwapCheck = now;
-        const dist = signatureDistance(st.signature, faceSignature(landmarks));
-        if (dist > SWAP_THRESHOLD) {
-          resetToPositioning('Face changed mid-session — restarting checks');
+      if (state.phase === 'positioning') {
+        if (framing) {
+          state.hold = 0;
+          showProgress(0);
+          say(framing);
           return;
         }
+        say('Hold still and look at the camera');
+        if (!state.hold) state.hold = now;
+        showProgress((now - state.hold) / FACE_HOLD_MS);
+        if (now - state.hold < FACE_HOLD_MS) return;
+
+        state.neutral = pose;
+        state.signature = faceSignature(landmarks, aspect);
+        state.challenges = pickChallenges();
+        state.challengeIndex = 0;
+        state.challengeAt = now;
+        const key = state.challenges[0];
+        setDirection(key);
+        phase('pose', 2, CHALLENGES[key].label);
+        return;
       }
 
-      /* ── POSITIONING ─────────────────────────────────────── */
-      if (st.phase === 'positioning') {
-        const offCenter = Math.hypot(box.cx - 0.5, box.cy - 0.5);
-        let problem = '';
-        if (st.luma < MIN_LUMA) problem = 'Find better lighting';
-        else if (width < MIN_WIDTH) problem = 'Move closer';
-        else if (width > MAX_WIDTH) problem = 'Move back';
-        else if (offCenter > CENTER_TOLERANCE) problem = 'Center your face in the circle';
+      const delta = poseDelta(pose, state.neutral);
+      const neutral = nearNeutral(delta);
+      if (neutral && !framing && signatureDistance(state.signature, faceSignature(landmarks, aspect)) > 0.28) {
+        reset('Face position changed. Look straight ahead to restart.');
+        return;
+      }
 
-        if (problem) {
-          setRingState('adjusting');
-          say(problem);
-          st.holdStart = 0;
-          setRingProgress(0);
+      if (state.phase === 'pose') {
+        const key = state.challenges[state.challengeIndex];
+        const task = CHALLENGES[key];
+        const relaxed = now - state.challengeAt > 11000;
+        const threshold = task.axis === 'yawRatio' ? (relaxed ? 0.075 : 0.11) : (relaxed ? 0.035 : 0.055);
+        say(task.label);
+        if (delta[task.axis] * task.direction < threshold) {
+          state.hold = 0;
+          showProgress(0);
           return;
         }
-
-        setRingState('ok');
-        say('Perfect — hold still');
-        if (!st.holdStart) st.holdStart = now;
-        const progress = Math.min(1, (now - st.holdStart) / HOLD_MS);
-        setRingProgress(progress);
-        if (progress >= 1) {
-          st.signature = faceSignature(landmarks);
-          st.challenges = shuffledChallenges();
-          st.ci = 0;
-          st.challengeStart = now;
-          st.poseHoldStart = 0;
-          setChallengeTotal(st.challenges.length);
-          setChallengeIndex(0);
-          setChallengeKey(st.challenges[0]);
-          setRingProgress(0);
-          setPhaseBoth('liveness');
+        if (!state.hold) state.hold = now;
+        showProgress((now - state.hold) / POSE_HOLD_MS);
+        if (now - state.hold >= POSE_HOLD_MS) {
+          state.challengeIndex += 1;
+          setDirection(null);
+          phase('center', state.challengeIndex >= state.challenges.length ? 3 : 2, 'Look straight at the camera');
         }
         return;
       }
 
-      /* ── LIVENESS CHALLENGES ─────────────────────────────── */
-      if (st.phase === 'liveness') {
-        const key = st.challenges[st.ci];
-        const { yawRatio, pitchRatio } = poseFromLandmarks(landmarks);
-        const matrixPose = poseFromMatrix(res.facialTransformationMatrixes?.[0]?.data);
+      if (!neutral || framing) {
+        state.countdown = 0;
+        state.blinkClosed = false;
+        showProgress(0);
+        say(framing || 'Look straight at the camera');
+        if (state.phase === 'countdown') phase('blink', 3, framing || 'Look straight at the camera');
+        return;
+      }
 
-        // If the user struggled past one timeout, soften thresholds ~30%
-        // so a smaller head movement still counts (accessibility).
-        const ease = st.lenient ? 0.7 : 1;
-        const yawT = YAW_RATIO * ease;
-        const upT = st.lenient ? PITCH_UP + 0.03 : PITCH_UP;
-        const downT = st.lenient ? PITCH_DOWN - 0.03 : PITCH_DOWN;
-        const matrixYaw = st.lenient ? 13 : 18;
-
-        let passed = false;
-        if (key === 'left') passed = yawRatio < -yawT || (matrixPose && matrixPose.yaw < -matrixYaw);
-        if (key === 'right') passed = yawRatio > yawT || (matrixPose && matrixPose.yaw > matrixYaw);
-        if (key === 'up') passed = pitchRatio < upT;
-        if (key === 'down') passed = pitchRatio > downT;
-
-        setRingState(passed ? 'ok' : 'adjusting');
-
-        if (passed) {
-          if (!st.poseHoldStart) st.poseHoldStart = now;
-          if (now - st.poseHoldStart >= CHALLENGE_HOLD_MS) {
-            st.ci += 1;
-            st.poseHoldStart = 0;
-            st.challengeStart = now;
-            if (st.ci >= st.challenges.length) {
-              st.blinkClosed = false;
-              setPhaseBoth('blink');
-              say('Now blink your eyes');
-            } else {
-              setChallengeIndex(st.ci);
-              setChallengeKey(st.challenges[st.ci]);
-            }
-          }
+      if (state.phase === 'center') {
+        if (state.challengeIndex < state.challenges.length) {
+          const key = state.challenges[state.challengeIndex];
+          state.challengeAt = now;
+          setDirection(key);
+          phase('pose', 2, CHALLENGES[key].label);
         } else {
-          st.poseHoldStart = 0;
-          if (now - st.challengeStart > CHALLENGE_TIMEOUT) {
-            st.challengeStart = now;
-            st.lenient = true; // soften thresholds after a struggle
-            say('Almost there — a small turn is enough, hold it briefly');
-          } else {
-            say(CHALLENGES[key].label);
-          }
+          state.blinkClosed = false;
+          phase('blink', 3, 'Blink once, then open your eyes');
         }
-        setRingProgress((st.ci + (passed ? 0.5 : 0)) / st.challenges.length);
         return;
       }
 
-      /* ── BLINK ───────────────────────────────────────────── */
-      if (st.phase === 'blink') {
-        const cats = res.faceBlendshapes?.[0]?.categories;
-        const l = getBlend(cats, 'eyeBlinkLeft');
-        const r = getBlend(cats, 'eyeBlinkRight');
-        setRingState('adjusting');
-        say('Now blink your eyes');
-        if (!st.blinkClosed && l > BLINK_CLOSE && r > BLINK_CLOSE) {
-          st.blinkClosed = true;
-        } else if (st.blinkClosed && l < BLINK_OPEN && r < BLINK_OPEN) {
-          // Valid blink (closed then reopened) → countdown to auto-capture.
-          st.countdownStart = now;
+      if (state.phase === 'blink') {
+        say('Blink once, then open your eyes');
+        const shapes = result.faceBlendshapes?.[0]?.categories || [];
+        const left = shapes.find((shape) => shape.categoryName === 'eyeBlinkLeft')?.score ?? 0;
+        const right = shapes.find((shape) => shape.categoryName === 'eyeBlinkRight')?.score ?? 0;
+        if (left > 0.5 && right > 0.5) state.blinkClosed = true;
+        if (state.blinkClosed && left < 0.25 && right < 0.25) {
+          state.countdown = now;
           setCount(3);
-          setRingState('ok');
-          say('Great! Hold still…');
-          setPhaseBoth('countdown');
+          phase('countdown', 3, 'Hold still for your selfie');
+        }
+        return;
+      }
+
+      if (!state.countdown) state.countdown = now;
+      const elapsed = now - state.countdown;
+      if (elapsed >= COUNTDOWN_MS) {
+        capture(video, previewRectToVideo(video, guideRef.current, 0.08) || guide);
+      } else {
+        setCount(Math.ceil((COUNTDOWN_MS - elapsed) / 1000));
+        showProgress(elapsed / COUNTDOWN_MS);
+        say('Hold still for your selfie');
+      }
+    }
+
+    function scan(now) {
+      const video = videoRef.current;
+      frame = requestAnimationFrame(scan);
+      if (captured || document.hidden || !videoHasFrame(video) || video.paused ||
+          video.currentTime === previousTime || now - lastRun < 75) return;
+      const engine = landmarkerRef.current;
+      const guide = previewRectToVideo(video, guideRef.current);
+      if (!engine || !guide) return;
+      previousTime = video.currentTime;
+      lastRun = now;
+      try {
+        assess(now, video, guide, engine.detectForVideo(video, now));
+        failures = 0;
+      } catch {
+        failures += 1;
+        if (failures >= 3) {
+          cancelAnimationFrame(frame);
+          setError('Face detection stopped. Restart the scan to try again.');
         }
       }
+    }
+
+    reset();
+    document.addEventListener('visibilitychange', visibilityChanged);
+    frame = requestAnimationFrame(scan);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', visibilityChanged);
     };
+  }, [landmarkerRef, lmStatus, onSelfie, onStage, preview, scanAttempt]);
 
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [lmStatus, landmarkerRef, captureSelfie, resetToPositioning, say, setPhaseBoth]);
-
-  /* ── Render ──────────────────────────────────────────────── */
-  const circleColor =
-    ringState === 'ok' ? '#DC2626' : ringState === 'adjusting' ? '#FFFFFF' : '#DC2626';
-  const Challenge = challengeKey ? CHALLENGES[challengeKey] : null;
+  const Direction = direction ? CHALLENGES[direction].icon : stage === 'blink' ? Eye : null;
+  const cameraError = preview === 'blocked' || preview === 'ended';
+  const engineError = lmStatus === 'error' || error;
+  const ready = preview === 'ready' && lmStatus === 'ready' && !error;
 
   return (
-    <div className="relative w-full flex-1 flex flex-col items-center overflow-hidden">
-      {/* Camera feed — mirrored preview for selfie steps only */}
-      <div className="relative w-full flex-1 min-h-[320px] bg-[#0A0A0A] overflow-hidden">
-        <video
-          ref={videoRef}
-          autoPlay
-          muted
-          playsInline
-          className="absolute inset-0 w-full h-full object-cover"
-          style={{ transform: 'scaleX(-1)' }}
-        />
-
-        {/* Dim everything outside the circular cutout */}
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div
-            className="relative rounded-full"
-            style={{
-              width: 'min(72vw, 320px)',
-              height: 'min(72vw, 320px)',
-              // 100vmax (not 9999px) — huge spreads exceed iOS Safari's GPU
-              // texture limit and render as a glitched solid disc.
-              boxShadow: '0 0 0 100vmax rgba(10,10,10,0.72)',
-            }}
-          >
-            {/* Animated ring: red on fail, pulsing red↔white while adjusting */}
-            <motion.div
-              className="absolute -inset-1 rounded-full border-4"
-              animate={{
-                borderColor:
-                  ringState === 'adjusting'
-                    ? ['#DC2626', '#FFFFFF', '#DC2626']
-                    : circleColor,
-              }}
-              transition={
-                ringState === 'adjusting'
-                  ? { duration: 1.4, repeat: Infinity }
-                  : { duration: 0.3 }
-              }
-            />
-            {/* Progress ring (SVG stroke-dashoffset) */}
-            <svg
-              className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] -rotate-90"
-              viewBox="0 0 100 100"
-              aria-hidden="true"
-            >
-              <circle cx="50" cy="50" r="47" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="2.5" />
-              <circle
-                cx="50" cy="50" r="47" fill="none"
-                stroke="#DC2626" strokeWidth="3" strokeLinecap="round"
-                strokeDasharray={2 * Math.PI * 47}
-                strokeDashoffset={2 * Math.PI * 47 * (1 - ringProgress)}
-                style={{ transition: 'stroke-dashoffset 0.2s linear' }}
-              />
-            </svg>
-
-            {/* Countdown overlay */}
-            <AnimatePresence>
-              {phase === 'countdown' && (
-                <motion.div
-                  key={count}
-                  initial={{ scale: 1.6, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={{ scale: 0.6, opacity: 0 }}
-                  className="absolute inset-0 flex items-center justify-center"
-                >
-                  <span className="vkyc-heading text-7xl font-bold text-white drop-shadow-lg">
-                    {count}
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
+    <section className="vkyc-capture" aria-label="Face scan">
+      <div className="vkyc-preview">
+        <video ref={videoRef} autoPlay muted playsInline className="vkyc-video vkyc-video-mirror" aria-label="Live selfie preview" />
+        <div ref={guideRef} className="vkyc-face-guide" data-ready={ready} aria-hidden="true">
+          {stage === 'countdown' && ready && <span className="vkyc-count">{count}</span>}
+        </div>
+        {preview !== 'ready' && (
+          <div className="vkyc-preview-message">
+            {cameraError ? <Camera size={22} aria-hidden="true" /> : <Loader2 size={22} className="animate-spin" aria-hidden="true" />}
+            <p>{cameraError ? 'Camera preview unavailable' : 'Starting camera preview…'}</p>
           </div>
-        </div>
-
-        {/* Capture flash */}
-        {flash && <div className="vkyc-flash absolute inset-0 bg-white z-20" aria-hidden="true" />}
-
-        {/* Challenge icon (liveness) / blink icon */}
-        <div className="absolute top-5 left-0 right-0 flex justify-center pointer-events-none">
-          <AnimatePresence mode="wait">
-            {phase === 'liveness' && Challenge && (
-              <motion.div
-                key={challengeKey}
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 10 }}
-                className="flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#0A0A0A]/80 border border-white/20 backdrop-blur"
-              >
-                <motion.span
-                  animate={{ x: challengeKey === 'left' ? [-4, 4, -4] : challengeKey === 'right' ? [4, -4, 4] : 0, y: challengeKey === 'up' ? [-4, 4, -4] : challengeKey === 'down' ? [4, -4, 4] : 0 }}
-                  transition={{ duration: 1.2, repeat: Infinity }}
-                >
-                  <Challenge.icon size={20} className="text-[#DC2626]" aria-hidden="true" />
-                </motion.span>
-                <span className="text-sm font-semibold text-white">
-                  {challengeIndex + 1} / {challengeTotal}
-                </span>
-              </motion.div>
-            )}
-            {phase === 'blink' && (
-              <motion.div
-                key="blink"
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#0A0A0A]/80 border border-white/20 backdrop-blur"
-              >
-                <motion.span animate={{ scaleY: [1, 0.1, 1] }} transition={{ duration: 1.6, repeat: Infinity }}>
-                  <Eye size={20} className="text-[#DC2626]" aria-hidden="true" />
-                </motion.span>
-                <span className="text-sm font-semibold text-white">Blink now</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Live guidance — high contrast, announced to screen readers */}
-        <div className="absolute bottom-6 left-0 right-0 flex flex-col items-center gap-2 px-6 pointer-events-none">
-          {lmStatus === 'loading' && (
-            <span className="flex items-center gap-2 text-sm text-white/80">
-              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-              Loading face engine…
-            </span>
-          )}
-          {lmStatus === 'error' && (
-            <span role="alert" className="text-sm text-white bg-[#DC2626] px-4 py-2 rounded-lg text-center">
-              Face engine failed to load. Check your connection and reload the page.
-            </span>
-          )}
-          <p
-            aria-live="polite"
-            className="vkyc-heading text-lg sm:text-xl font-semibold text-white text-center text-balance drop-shadow-md"
-          >
-            {guidance}
-          </p>
-          <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-white/50">
-            <ScanFace size={12} aria-hidden="true" /> On-device liveness check
-          </span>
-        </div>
+        )}
       </div>
-    </div>
+
+      <div className="vkyc-capture-controls">
+        <progress className="vkyc-progress" value={ready ? progress : 0} max="1" aria-label="Face scan progress" />
+        <p className="vkyc-guidance" role="status">
+          {Direction && ready && <Direction size={21} aria-hidden="true" />}
+          {cameraError ? 'Try starting the preview again, or restart the camera.'
+            : engineError ? (error || 'Face detection could not load. Retry when your connection is available.')
+            : ready ? hint : 'Preparing your face scan…'}
+        </p>
+        {(cameraError || engineError) && (
+          <div className="vkyc-actions">
+            {preview === 'blocked' && <button type="button" onClick={retry}>Start preview</button>}
+            {cameraError && <button type="button" onClick={onRetryCamera}><RefreshCw size={16} aria-hidden="true" /> Restart camera</button>}
+            {engineError && <button type="button" onClick={() => {
+              setError('');
+              onRetryEngine();
+            }}><RefreshCw size={16} aria-hidden="true" /> Retry face scan</button>}
+          </div>
+        )}
+        {ready && <button type="button" className="vkyc-text-button" onClick={() => setScanAttempt((n) => n + 1)}>Restart face checks</button>}
+      </div>
+    </section>
   );
 }

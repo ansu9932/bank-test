@@ -1,57 +1,61 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const WASM_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
-/**
- * Lazily creates a MediaPipe FaceLandmarker (VIDEO mode, blendshapes +
- * transformation matrix, up to 2 faces so multi-face fraud is detectable).
- * Tries the GPU delegate first, falls back to CPU for devices without WebGL.
- * Everything runs on-device via WebAssembly — no frames leave the browser.
- */
+const LOAD_TIMEOUT = 20000;
+
 export default function useFaceLandmarker(enabled) {
   const landmarkerRef = useRef(null);
-  const [status, setStatus] = useState('idle'); // idle | loading | ready | error
+  const [status, setStatus] = useState('idle');
+  const [attempt, setAttempt] = useState(0);
+  const tryAgain = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
-    if (!enabled || landmarkerRef.current) return undefined;
-    let cancelled = false;
+    if (!enabled) return undefined;
+
+    let abandoned = false;
     setStatus('loading');
+    const timer = setTimeout(() => {
+      abandoned = true;
+      setStatus('error');
+    }, LOAD_TIMEOUT);
 
     (async () => {
       try {
         const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision');
+        if (abandoned) return;
         const fileset = await FilesetResolver.forVisionTasks(WASM_BASE);
-        const options = (delegate) => ({
-          baseOptions: { modelAssetPath: MODEL_URL, delegate },
+        if (abandoned) return;
+        const options = {
+          baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
           runningMode: 'VIDEO',
           numFaces: 2,
           outputFaceBlendshapes: true,
-          outputFacialTransformationMatrixes: true,
-        });
-        let lm;
-        try {
-          lm = await FaceLandmarker.createFromOptions(fileset, options('GPU'));
-        } catch {
-          lm = await FaceLandmarker.createFromOptions(fileset, options('CPU'));
+        };
+        // CPU inference avoids depending on a live WebGL context on mobile.
+        const engine = await FaceLandmarker.createFromOptions(fileset, options);
+        if (abandoned) {
+          engine.close();
+          return;
         }
-        if (cancelled) { lm.close(); return; }
-        landmarkerRef.current = lm;
+        landmarkerRef.current = engine;
         setStatus('ready');
-      } catch (err) {
-        if (!cancelled) setStatus('error');
+      } catch {
+        if (!abandoned) setStatus('error');
+      } finally {
+        clearTimeout(timer);
       }
     })();
 
-    return () => { cancelled = true; };
-  }, [enabled]);
+    return () => {
+      abandoned = true;
+      clearTimeout(timer);
+      landmarkerRef.current?.close();
+      landmarkerRef.current = null;
+    };
+  }, [enabled, attempt]);
 
-  // Close the engine on unmount to release WASM/GPU memory.
-  useEffect(() => () => {
-    landmarkerRef.current?.close?.();
-    landmarkerRef.current = null;
-  }, []);
-
-  return { landmarkerRef, status };
+  return { landmarkerRef, status, tryAgain };
 }

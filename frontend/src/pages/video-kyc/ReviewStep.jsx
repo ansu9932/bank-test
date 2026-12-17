@@ -6,7 +6,7 @@ import { RefreshCw, Camera, ShieldCheck, Loader2 } from 'lucide-react';
  * Final review of both captures, with rescan and retake options.
  */
 export default function ReviewStep({
-  selfie, idPhoto, idTypeLabel,
+  selfie, idPhoto, idTypeLabel, ocrEmpty, error,
   onRetakeSelfie, onRescanId, onSubmit, submitting,
 }) {
   const canSubmit = Boolean(selfie && idPhoto) && !submitting;
@@ -35,10 +35,16 @@ export default function ReviewStep({
         </div>
       )}
 
+      {ocrEmpty && (
+        <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950" role="status">
+          ID text couldn’t be read automatically. If the photo is clear and the text is legible, you can still submit it for review.
+        </p>
+      )}
+
       {/* Captures */}
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div className="rounded-xl overflow-hidden bg-[#F4F4F5]" onContextMenu={(e) => e.preventDefault()}>
-          <img src={selfie || undefined} alt="Captured selfie" className="vkyc-protected w-full aspect-square object-cover" draggable={false} />
+          <img src={selfie || undefined} alt="Captured selfie" className="vkyc-protected w-full aspect-square object-contain" draggable={false} />
           <button
             onClick={onRetakeSelfie}
             disabled={submitting}
@@ -48,7 +54,7 @@ export default function ReviewStep({
           </button>
         </div>
         <div className="rounded-xl overflow-hidden bg-[#F4F4F5]" onContextMenu={(e) => e.preventDefault()}>
-          <img src={idPhoto || undefined} alt="Captured ID card" className="vkyc-protected w-full aspect-square object-cover" draggable={false} />
+          <img src={idPhoto || undefined} alt="Captured ID card" className="vkyc-protected w-full aspect-square object-contain" draggable={false} />
           <button
             onClick={onRescanId}
             disabled={submitting}
@@ -59,6 +65,7 @@ export default function ReviewStep({
         </div>
       </div>
 
+      {error && <p className="mb-3 text-sm text-red-700" role="alert">{error}</p>}
       <button
         onClick={onSubmit}
         disabled={!canSubmit}
