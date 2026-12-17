@@ -116,6 +116,11 @@ struct PhoneKeys: Codable {
         return keys
     }
 
+    func verifyExport(_ image: Data, context: LAContext) throws {
+        let key = try SigningKey(dataRepresentation: action, authenticationContext: context)
+        _ = try key.signature(for: image)
+    }
+
     func sign(_ fields: [String: String], context: LAContext?) throws -> [String: String] {
         let time = String(Int64(Date().timeIntervalSince1970 * 1000))
         let key = try SigningKey(dataRepresentation: context == nil ? login : action, authenticationContext: context)
@@ -189,14 +194,14 @@ final class PINController: UIViewController {
         hint.textAlignment = .center
         hint.numberOfLines = 0
         hint.textColor = .lightGray
-        hint.text = "Enter your four-digit PIN"
+        hint.text = "Enter your PIN"
         input.keyboardType = .numberPad
         input.textAlignment = .center
         input.isSecureTextEntry = true
         input.font = .monospacedDigitSystemFont(ofSize: 30, weight: .medium)
         input.backgroundColor = UIColor(white: 0.13, alpha: 1)
         input.layer.cornerRadius = 14
-        input.accessibilityLabel = "Four-digit admin PIN"
+        input.accessibilityLabel = "Admin PIN"
         input.addTarget(self, action: #selector(entered), for: .editingChanged)
         let stack = UIStackView(arrangedSubviews: [icon, title, hint, input])
         stack.axis = .vertical

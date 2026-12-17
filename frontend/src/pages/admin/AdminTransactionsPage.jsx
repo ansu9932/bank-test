@@ -1,3 +1,5 @@
+import TransactionShare from './TransactionShare';
+import { RiShareBoxLine } from 'react-icons/ri';
 import React, { useEffect, useState } from 'react';
 import { RiSearchLine, RiAlertLine, RiRefreshLine, RiCloseLine, RiFileList3Line } from 'react-icons/ri';
 import api from '../../services/api';
@@ -41,7 +43,8 @@ function Section({ title, children }) {
   );
 }
 
-function TransactionDetailModal({ tx, onClose, onFlag }) {
+export function TransactionDetailModal({ tx, onClose, onFlag }) {
+  const [preview, setPreview] = useState(false);
   if (!tx) return null;
   const acctUser = tx.account?.user;
   const tags = tx.tags || {};
@@ -58,14 +61,14 @@ function TransactionDetailModal({ tx, onClose, onFlag }) {
         aria-label="Transaction details"
       >
         {/* Header */}
-        <div className="sticky top-0 bg-[#15161c] border-b border-white/[0.06] px-5 py-4 flex items-start justify-between gap-3 z-10">
+        <div className="bg-[#15161c] border-b border-white/[0.06] px-5 py-4 flex items-start justify-between gap-3 z-10">
           <div>
             <p className="text-white font-semibold flex items-center gap-2">
               <RiFileList3Line className="text-cyan-400" /> Transaction Details
             </p>
             <p className="text-dark-400 text-xs font-mono mt-0.5">{tx.reference_number}</p>
           </div>
-          <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors">
+          <button onClick={onClose} aria-label="Close" className="grid min-w-11 min-h-11 place-items-center rounded-lg text-white/80 hover:text-white hover:bg-white/[0.06] transition-colors">
             <RiCloseLine className="text-xl" />
           </button>
         </div>
@@ -83,6 +86,11 @@ function TransactionDetailModal({ tx, onClose, onFlag }) {
               {tx.status}
             </span>
           </div>
+
+          <button type="button" onClick={() => setPreview(true)} className="btn-secondary mb-4 w-full">
+            <RiShareBoxLine /> Share transaction
+          </button>
+          {preview && <TransactionShare tx={tx} close={() => setPreview(false)} />}
 
           <Section title="Overview">
             <DetailRow label="Reference" value={tx.reference_number} mono />
@@ -146,7 +154,7 @@ function TransactionDetailModal({ tx, onClose, onFlag }) {
           </Section>
 
           <div className="flex gap-2 justify-end mt-4">
-            {!tx.is_flagged && (
+            {onFlag && !tx.is_flagged && (
               <button
                 onClick={() => onFlag(tx.id)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-yellow-500/15 text-yellow-400 hover:bg-yellow-500/25 transition-colors"
@@ -206,10 +214,10 @@ export default function AdminTransactionsPage() {
         <button onClick={fetch} className="btn-ghost"><RiRefreshLine /></button>
       </div>
 
-      <div className="glass-card p-4 flex items-center gap-3">
+      <div className="glass-card p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1">
           <RiSearchLine className="absolute left-3.5 top-1/2 -translate-y-1/2 text-dark-300" />
-          <input type="text" placeholder="Search reference, account name..." value={search}
+          <input type="text" aria-label="Search transactions" placeholder="Reference or name" value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }} className="input-field pl-10 py-2.5" />
         </div>
         <button onClick={() => { setFlagged(!flagged); setPage(1); }}
@@ -287,7 +295,7 @@ export default function AdminTransactionsPage() {
         </div>
       </div>
 
-      <TransactionDetailModal tx={selectedTx} onClose={() => setSelectedTx(null)} onFlag={flagTx} />
+      {selectedTx && <TransactionDetailModal tx={selectedTx} onClose={() => setSelectedTx(null)} onFlag={flagTx} />}
     </div>
   );
 }

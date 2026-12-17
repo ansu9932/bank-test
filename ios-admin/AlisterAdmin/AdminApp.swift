@@ -93,6 +93,18 @@ final class AdminViewController: UIViewController, WKNavigationDelegate, WKUIDel
         case "lock":
             reply(true, nil)
             lockApp?()
+        case "shareTransaction":
+            guard let encoded = fields["png"], encoded.utf8.count < 3_000_000,
+                  let data = Data(base64Encoded: encoded), data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+                  let image = UIImage(data: data), image.size == CGSize(width: 1080, height: 1248),
+                  presentedViewController == nil else { reply(nil, "Invalid image"); return }
+            face.run(on: self, reason: "Share this transaction summary", operation: { [weak self] context in
+                guard let self, !self.locked, self.browser.url == url else { reply(nil, "Cancelled"); return }
+                try self.keys.verifyExport(data, context: context)
+                let sheet = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+                self.present(sheet, animated: true)
+                reply(true, nil)
+            }, cancelled: { reply(nil, "Cancelled") })
         case "login", "action":
             guard let method = fields["method"], ["POST", "PUT", "DELETE", "PATCH"].contains(method),
                   let path = fields["path"], path.range(of: #"^/api/admin/[a-zA-Z0-9_/-]{1,220}$"#, options: .regularExpression) != nil,

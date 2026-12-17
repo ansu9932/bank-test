@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { TransactionDetailModal } from './AdminTransactionsPage';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   RiGroupLine,
   RiExchangeLine,
@@ -8,10 +9,6 @@ import {
   RiAlertLine,
   RiTimeLine,
   RiRefreshLine,
-  RiSearchLine,
-  RiBellLine,
-  RiCheckLine,
-  RiBankLine,
   RiUserLine,
   RiBarChartLine,
   RiFileShield2Line,
@@ -19,7 +16,6 @@ import {
   RiArrowRightLine,
   RiArrowUpLine,
   RiArrowDownLine,
-  RiShieldLine,
   RiFlagLine,
   RiBankCard2Line,
   RiFileList3Line,
@@ -82,150 +78,30 @@ function safeDistanceToNow(dateStr, fallback = 'Recently') {
 }
 
 
-// ─── SVG bar chart ────────────────────────────────────────────────────────────
-/**
- * Lightweight pure-SVG grouped bar chart for monthly transaction volume.
- * Uses no external charting library to avoid any potential date-related
- * RangeErrors from recharts' internal date processing.
- *
- * @param {{ points: Array<{month:string, credit:number, debit:number}> }} props
- */
 function MonthlyBarChart({ points }) {
-  const SVG_W    = 600;
-  const SVG_H    = 180;
-  const PAD_L    = 52;
-  const PAD_R    = 12;
-  const PAD_T    = 12;
-  const PAD_B    = 32;
-  const plotW    = SVG_W - PAD_L - PAD_R;
-  const plotH    = SVG_H - PAD_T - PAD_B;
-
-  if (!points || points.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-44 text-dark-400 text-sm">
-        No transaction data available yet
-      </div>
-    );
-  }
-
-  const allValues = points.flatMap((p) => [p.credit || 0, p.debit || 0]);
-  const maxVal    = Math.max(...allValues, 1);
-
-  const groupWidth = plotW / points.length;
-  const barWidth   = Math.max(8, Math.floor(groupWidth * 0.32));
-  const gap        = Math.max(2, Math.floor(groupWidth * 0.06));
-
-  // Y-axis ticks — 4 evenly spaced from 0 to maxVal
-  const yTicks = [0, 0.25, 0.5, 0.75, 1.0].map((f) => ({
-    value : f * maxVal,
-    y     : PAD_T + plotH * (1 - f),
-    label : maxVal * f >= 100000
-      ? `$${((maxVal * f) / 100000).toFixed(1)}L`
-      : maxVal * f >= 1000
-        ? `$${((maxVal * f) / 1000).toFixed(0)}k`
-        : `$${(maxVal * f).toFixed(0)}`,
-  }));
-
+  if (!points.length) return <p className="py-6 text-sm text-dark-300">No transactions in this period</p>;
+  const max = Math.max(...points.flatMap(({ credit, debit }) => [credit, debit]), 0);
+  const formatUSD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
   return (
-    <svg
-      viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-      className="w-full"
-      style={{ height: SVG_H }}
-      aria-label="Monthly transaction volume chart"
-    >
-      {/* Horizontal guide lines */}
-      {yTicks.map((tick) => (
-        <g key={tick.value}>
-          <line
-            x1={PAD_L}
-            y1={tick.y}
-            x2={SVG_W - PAD_R}
-            y2={tick.y}
-            stroke="rgba(255,255,255,0.05)"
-            strokeWidth="1"
-          />
-          <text
-            x={PAD_L - 6}
-            y={tick.y + 3}
-            textAnchor="end"
-            fontSize="9"
-            fill="#555"
-          >
-            {tick.label}
-          </text>
-        </g>
-      ))}
-
-      {/* Bars */}
-      {points.map((point, i) => {
-        const groupX      = PAD_L + i * groupWidth + groupWidth / 2;
-        const creditBarH  = ((point.credit || 0) / maxVal) * plotH;
-        const debitBarH   = ((point.debit  || 0) / maxVal) * plotH;
-        const creditX     = groupX - barWidth - gap / 2;
-        const debitX      = groupX + gap / 2;
-        const baseY       = PAD_T + plotH;
-
-        return (
-          <g key={point.month || i}>
-            {/* Credit bar (green) */}
-            <rect
-              x={creditX}
-              y={baseY - creditBarH}
-              width={barWidth}
-              height={Math.max(2, creditBarH)}
-              fill="#22c55e"
-              opacity="0.85"
-              rx="3"
-              ry="3"
-            />
-
-            {/* Debit bar (red) */}
-            <rect
-              x={debitX}
-              y={baseY - debitBarH}
-              width={barWidth}
-              height={Math.max(2, debitBarH)}
-              fill="#ef4444"
-              opacity="0.75"
-              rx="3"
-              ry="3"
-            />
-
-            {/* X-axis month label */}
-            <text
-              x={groupX}
-              y={baseY + 16}
-              textAnchor="middle"
-              fontSize="9"
-              fill="#555"
-            >
-              {point.month || ''}
-            </text>
-          </g>
-        );
-      })}
-
-      {/* Legend */}
-      <g transform={`translate(${SVG_W - PAD_R - 120}, ${PAD_T})`}>
-        <rect x="0" y="0" width="10" height="10" rx="2" fill="#22c55e" opacity="0.85" />
-        <text x="14" y="9" fontSize="9" fill="#888">Credits</text>
-        <rect x="56" y="0" width="10" height="10" rx="2" fill="#ef4444" opacity="0.75" />
-        <text x="70" y="9" fontSize="9" fill="#888">Debits</text>
-      </g>
-    </svg>
+    <figure className="admin-volume" aria-label="Monthly volume in USD">
+      <div className="volume-legend"><span>Credits</span><span>Debits</span></div>
+      <div className="volume-plot">
+        {points.map(({ month, credit, debit }) => (
+          <div key={month} className="volume-month">
+            <div className="volume-bars" aria-label={month + ', credits ' + formatUSD.format(credit) + ', debits ' + formatUSD.format(debit)}>
+              <i style={{ height: (credit / (max || 1) * 100) + '%' }} title={formatUSD.format(credit)} />
+              <i style={{ height: (debit / (max || 1) * 100) + '%' }} title={formatUSD.format(debit)} />
+            </div>
+            <span>{month}</span>
+          </div>
+        ))}
+      </div>
+      <figcaption>{points.filter(p => p.credit === max || p.debit === max).slice(0,1).map(p => (
+        <span key={p.month}>Peak {p.credit === max ? 'credits' : 'debits'} · {p.month} · {formatUSD.format(max)}</span>
+      ))}</figcaption>
+    </figure>
   );
 }
-
-
-// ─── Notification icon map ────────────────────────────────────────────────────
-const NOTIF_ICON = {
-  transaction : '💸',
-  security    : '🔒',
-  kyc         : '✅',
-  system      : '🔔',
-  alert       : '⚠️',
-  offer       : '🎁',
-};
 
 // ─── KYC status → badge class map ────────────────────────────────────────────
 const KYC_BADGE = {
@@ -234,12 +110,6 @@ const KYC_BADGE = {
   video_kyc_pending : 'badge-brand',
   approved          : 'badge-success',
   rejected          : 'badge-danger',
-};
-
-// ─── Transaction type → badge class map ──────────────────────────────────────
-const TX_TYPE_BADGE = {
-  credit : 'badge-success',
-  debit  : 'badge-danger',
 };
 
 // ─── Transfer mode → badge class map ─────────────────────────────────────────
@@ -255,184 +125,23 @@ const TX_MODE_BADGE = {
 };
 
 
-// ─── Admin sticky top navigation bar ─────────────────────────────────────────
-/**
- * Sticky glass-effect header bar for the admin dashboard.
- * Mirrors the customer DashboardTopBar layout:
- *   Left  — page title + search input
- *   Right — notification bell (read-only list) + admin avatar badge + username
- *
- * Notifications here are fetched directly from the admin API so they are
- * admin-scoped system alerts rather than user-scoped transaction alerts.
- * We pass them in as props to keep this component pure and testable.
- */
-function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
-  const navigate              = useNavigate();
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [searchText, setSearchText] = useState('');
-  const notifRef              = useRef(null);
-
-  // Placeholder system notifications for the admin panel bell.
-  // In a full implementation these would come from a dedicated admin
-  // notifications endpoint.  We keep an empty array as the safe default.
-  const systemNotifications = [];
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleOutside(e) {
-      if (notifRef.current && !notifRef.current.contains(e.target)) {
-        setNotifOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, []);
-
-  const displayName    = adminInfo?.fullName || adminInfo?.full_name || adminInfo?.username || 'Admin';
-  const displayRole    = (adminInfo?.role || 'admin').toUpperCase();
-  const initials       = displayName
-    .split(' ')
-    .map((w) => w[0] || '')
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || 'AD';
-
+function AdminTopBar({ onRefresh, refreshing }) {
+  const navigate = useNavigate();
   return (
-    <div
-      className="sticky top-0 z-20 flex items-center justify-between py-2 sm:py-3 mb-3 sm:mb-6"
-      style={{
-        background       : '#101114f5',
-        backdropFilter   : 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
-        borderBottom     : '1px solid rgba(255,255,255,0.05)',
-        borderRadius     : '0 0 16px 16px',
-        marginLeft       : '-4px',
-        marginRight      : '-4px',
-        paddingLeft      : '8px',
-        paddingRight     : '8px',
-      }}
-    >
-      {/* Left — title + search */}
-      <div className="flex items-center gap-4 flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-brand-500/20 border border-brand-500/30 flex items-center justify-center">
-            <RiShieldLine className="text-brand-400 text-sm" />
-          </div>
-          <div>
-            <h1
-              className="font-display font-700 text-white text-base sm:text-lg leading-tight truncate"
-              style={{ fontFamily: "'Space Grotesk', sans-serif" }}
-            >
-              Dashboard
-            </h1>
-            <p className="hidden sm:block text-dark-300 text-xs">
-              {safeFormat(new Date().toISOString(), 'EEEE, dd MMMM yyyy', 'Today')}
-            </p>
-          </div>
-        </div>
-
-        <div className="hidden md:flex items-center gap-2 bg-dark-700/80 rounded-xl px-3 py-2 border border-white/[0.06] flex-1 max-w-xs">
-          <RiSearchLine className="text-dark-300 text-base flex-shrink-0" />
-          <input
-            type="text"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Search users, transactions…"
-            className="bg-transparent text-sm text-white placeholder-dark-400 outline-none w-full"
-          />
-        </div>
+    <header className="dashboard-heading">
+      <div>
+        <h1 className="page-title">Dashboard</h1>
+        <p className="text-sm text-dark-300">{format(new Date(), 'EEEE, d MMM yyyy')}</p>
       </div>
-
-      {/* Right — bell + refresh + admin badge */}
-      <div className="flex items-center gap-2 flex-shrink-0">
-
-        {/* Refresh button */}
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing}
-          className="min-w-11 min-h-11 p-2.5 rounded-xl hover:bg-white/[0.05] text-dark-200 hover:text-white transition-colors disabled:opacity-40"
-          aria-label="Refresh dashboard data"
-        >
-          <RiRefreshLine className={`text-xl ${refreshing ? 'animate-spin' : ''}`} />
-        </button>
-
-        {/* Notification bell — shows system notifications */}
-        <div className="relative" ref={notifRef}>
-          <button
-            type="button"
-            onClick={() => setNotifOpen((prev) => !prev)}
-            className="relative min-w-11 min-h-11 p-2.5 rounded-xl hover:bg-white/[0.05] text-dark-200 hover:text-white transition-colors"
-            aria-label="System notifications"
-          >
-            <RiBellLine className="text-xl" />
-            {systemNotifications.length > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-4 h-4 bg-brand-500 rounded-full text-white text-[10px] font-bold flex items-center justify-center">
-                {systemNotifications.length}
-              </span>
-            )}
-          </button>
-
-          <AnimatePresence>
-            {notifOpen && (
-              <motion.div
-                key="admin-notif-dropdown"
-                initial={{ opacity: 0, y: 8, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.95 }}
-                transition={{ duration: 0.15 }}
-                className="absolute -right-14 sm:right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] glass-card overflow-hidden z-50 shadow-glass"
-              >
-                <div className="px-4 py-3 border-b border-white/[0.05]">
-                  <p className="font-semibold text-sm text-white">System Alerts</p>
-                </div>
-                <div className="max-h-60 overflow-y-auto">
-                  {systemNotifications.length === 0 ? (
-                    <div className="text-center py-8">
-                      <RiShieldCheckLine className="text-dark-400 text-3xl mx-auto mb-2" />
-                      <p className="text-dark-300 text-sm">All systems operational</p>
-                    </div>
-                  ) : (
-                    systemNotifications.map((n, idx) => (
-                      <div
-                        key={n.id || idx}
-                        className="px-4 py-3 border-b border-white/[0.03] hover:bg-white/[0.02]"
-                      >
-                        <p className="text-white text-xs font-medium">{n.title}</p>
-                        <p className="text-dark-300 text-xs mt-0.5">{n.message}</p>
-                        <p className="text-dark-400 text-[10px] mt-1">
-                          {safeDistanceToNow(n.created_at, 'Recently')}
-                        </p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Admin avatar + name */}
-        <button
-          type="button"
-          onClick={() => navigate('/admin/users')}
-          aria-label="Open users" className="flex items-center gap-2 px-1.5 sm:px-3 py-1.5 rounded-xl hover:bg-white/[0.05] cursor-pointer transition-colors"
-        >
-          <div className="w-8 h-8 rounded-full bg-brand-500/20 border border-brand-500/30 flex items-center justify-center flex-shrink-0">
-            <span className="text-brand-400 text-xs font-bold">{initials}</span>
-          </div>
-          <div className="hidden sm:block text-left">
-            <p className="text-white text-sm font-medium leading-tight">
-              {displayName}
-            </p>
-            <p className="text-brand-400 text-[10px] mt-0.5">{displayRole}</p>
-          </div>
-        </button>
-      </div>
-    </div>
+      <button type="button" aria-label="Refresh dashboard data" onClick={onRefresh} disabled={refreshing}>
+        <RiRefreshLine className={refreshing ? 'animate-spin' : ''} />
+      </button>
+      <button type="button" aria-label="Review devices" onClick={() => navigate('/admin/devices')}>
+        <RiShieldCheckLine />
+      </button>
+    </header>
   );
 }
-
 
 // ─── Stat card ────────────────────────────────────────────────────────────────
 /**
@@ -440,16 +149,16 @@ function AdminTopBar({ adminInfo, onRefresh, refreshing }) {
  */
 function StatCard({ label, value }) {
   return (
-    <div className="admin-stat-card glass-card p-5">
+    <div className="admin-stat-card">
       <p className="text-dark-300 text-xs leading-tight">{label}</p>
-      <p className="text-white font-semibold text-xl sm:text-2xl leading-tight mt-2">{value ?? '—'}</p>
+      <p className="text-white font-semibold text-xl sm:text-2xl leading-tight mt-2">{typeof value === 'number' ? value.toLocaleString('en-US') : value ?? '—'}</p>
     </div>
   );
 }
 
 // ─── Recent-users table row ───────────────────────────────────────────────────
 /**
- * Single row in the "Recent Registrations" user table.
+ * Single row in the "Recent registrations" user table.
  * All dates use safeFormat to prevent RangeErrors.
  */
 function UserRow({ user, index, onView }) {
@@ -511,22 +220,18 @@ function UserRow({ user, index, onView }) {
 
 // ─── Recent-transactions table row ───────────────────────────────────────────
 /**
- * Single row in the "Recent Transactions" ledger section.
+ * Single row in the "Recent transactions" ledger section.
  * All dates use safeFormat.  Amount parsing is guarded against NaN.
  */
-function AdminTxRow({ tx, index }) {
+function AdminTxRow({ tx, onOpen }) {
   const isCredit    = tx.transaction_type === 'credit';
   const amount      = parseFloat(tx.amount) || 0;
-  const typeBadge   = TX_TYPE_BADGE[tx.transaction_type] || 'badge-info';
   const modeBadge   = TX_MODE_BADGE[tx.transfer_mode]    || 'badge-info';
   const txDate      = safeFormat(tx.created_at || tx.createdAt, 'dd MMM, HH:mm', 'N/A');
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: -6 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: index * 0.04, duration: 0.22 }}
-      className={`flex items-center gap-3 py-3 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02] transition-colors px-1 rounded-lg ${
+    <button type="button" onClick={() => onOpen(tx)}
+      className={`w-full text-left flex items-center gap-3 py-3 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02] transition-colors px-1 rounded-lg ${
         tx.is_flagged ? 'bg-red-500/5 border-l-2 border-l-red-500/30' : ''
       }`}
     >
@@ -580,7 +285,7 @@ function AdminTxRow({ tx, index }) {
           {isCredit ? '+' : '-'}${amount.toLocaleString('en-US')}
         </p>
       </div>
-    </motion.div>
+    </button>
   );
 }
 
@@ -717,7 +422,7 @@ function ServiceRequestsPanel() {
   ];
 
   return (
-    <div className="glass-card overflow-hidden">
+    <div className="glass-card min-w-0 overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-5 py-4 border-b border-white/[0.05]">
         <div className="flex items-center gap-2">
           <RiBankCard2Line className="text-brand-400 text-lg" />
@@ -841,19 +546,7 @@ export default function AdminDashboardPage() {
   const { stats, recentUsers, recentTxns, loading, error, refresh } =
     useAdminDashboardData();
 
-  // ── Admin info from localStorage (set during admin login) ────────────────
-  const adminInfo = useMemo(() => {
-    try {
-      const stored = localStorage.getItem('adminInfo') || localStorage.getItem('user');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed === 'object') return parsed;
-      }
-    } catch {
-      // ignore JSON parse errors
-    }
-    return { fullName: 'Administrator', role: 'admin' };
-  }, []);
+  const [selectedTx, setSelectedTx] = useState(null);
 
   // ── Build monthly chart data from stats.monthlyData ───────────────────────
   // The server returns rows like { month: '2024-11', transaction_type: 'credit', total: '150000' }
@@ -898,7 +591,7 @@ export default function AdminDashboardPage() {
     if (!stats) return [];
     return [
       {
-        label   : 'Total Users',
+        label   : 'Total users',
         value   : stats.totalUsers ?? 0,
       },
       {
@@ -906,33 +599,31 @@ export default function AdminDashboardPage() {
         value   : stats.pendingKYC ?? 0,
       },
       {
-        label   : 'Active Accounts',
+        label   : 'Active accounts',
         value   : stats.activeAccounts ?? 0,
       },
       {
-        label   : 'Frozen Accounts',
+        label   : 'Frozen accounts',
         value   : stats.frozenAccounts ?? 0,
       },
       {
-        label   : "Today's Transactions",
+        label   : "Transactions today",
         value   : stats.todayTransactions ?? 0,
       },
       {
-        label   : 'Flagged Transactions',
+        label   : 'Flagged transactions',
         value   : stats.flaggedTransactions ?? 0,
       },
       {
-        label   : 'Open Tickets',
+        label   : 'Open tickets',
         value   : stats.pendingTickets ?? 0,
       },
       {
-        label   : 'Total Volume',
+        label   : 'Total volume (USD)',
         value   : (() => {
-          const vol = parseFloat(stats.totalVolume || 0);
-          if (vol >= 10000000) return `$${(vol / 10000000).toFixed(2)}Cr`;
-          if (vol >= 100000)   return `$${(vol / 100000).toFixed(1)}L`;
-          if (vol >= 1000)     return `$${(vol / 1000).toFixed(0)}k`;
-          return `$${vol.toFixed(0)}`;
+          return new Intl.NumberFormat('en-US', {
+            style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2,
+          }).format(Number(stats.totalVolume || 0));
         })(),
       },
     ];
@@ -942,9 +633,8 @@ export default function AdminDashboardPage() {
   return (
     <div className="space-y-0">
 
-      {/* ── Sticky glass admin top bar ──────────────────────────────────── */}
+      {selectedTx && <TransactionDetailModal tx={selectedTx} onClose={() => setSelectedTx(null)} />}
       <AdminTopBar
-        adminInfo={adminInfo}
         onRefresh={refresh}
         refreshing={loading}
       />
@@ -969,13 +659,13 @@ export default function AdminDashboardPage() {
 
         {/* ── KPI stat cards 4×2 grid ─────────────────────────────────── */}
         {loading && !stats ? (
-          <div className="admin-card-grid grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="admin-card-grid">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="glass-card p-5 h-28 skeleton" />
+              <div key={i} className="admin-stat-card h-20 skeleton" />
             ))}
           </div>
         ) : (
-          <div className="admin-card-grid grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="admin-card-grid">
             {kpiCards.map(card => <StatCard key={card.label} {...card} />)}
           </div>
         )}
@@ -986,7 +676,7 @@ export default function AdminDashboardPage() {
             <div className="flex items-center gap-2">
               <RiBarChartLine className="text-brand-400 text-lg" />
               <p className="text-white font-semibold text-sm">
-                Monthly Transaction Volume
+                Monthly volume
               </p>
             </div>
             <span className="text-dark-400 text-xs">Last 6 months</span>
@@ -1002,15 +692,15 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* ── Two-column lower grid ────────────────────────────────────── */}
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
 
           {/* Recent user registrations */}
-          <div className="glass-card overflow-hidden">
+          <div className="glass-card min-w-0 overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.05]">
               <div className="flex items-center gap-2">
                 <RiUserLine className="text-brand-400 text-lg" />
                 <p className="text-white font-semibold text-sm">
-                  Recent Registrations
+                  Recent registrations
                 </p>
               </div>
               <button
@@ -1068,12 +758,12 @@ export default function AdminDashboardPage() {
           </div>
 
           {/* Recent transactions */}
-          <div className="glass-card overflow-hidden">
+          <div className="glass-card min-w-0 overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.05]">
               <div className="flex items-center gap-2">
                 <RiExchangeLine className="text-brand-400 text-lg" />
                 <p className="text-white font-semibold text-sm">
-                  Recent Transactions
+                  Recent transactions
                 </p>
               </div>
               <button
@@ -1107,7 +797,7 @@ export default function AdminDashboardPage() {
             ) : (
               <div className="px-5">
                 {recentTxns.map((tx, idx) => (
-                  <AdminTxRow key={tx.id || idx} tx={tx} index={idx} />
+                  <AdminTxRow key={tx.id || idx} tx={tx} onOpen={setSelectedTx} />
                 ))}
               </div>
             )}
@@ -1132,37 +822,32 @@ export default function AdminDashboardPage() {
 
         {/* ── Quick-access action grid ─────────────────────────────────── */}
         <div className="glass-card p-5">
-          <p className="text-white font-semibold text-sm mb-4">Quick Actions</p>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <p className="text-white font-semibold text-sm mb-4">Quick actions</p>
+          <div className="admin-quick-actions">
             {[
               {
                 label   : 'Manage Users',
                 icon    : RiGroupLine,
-                color   : 'bg-blue-500',
                 onClick : () => navigate('/admin/users'),
               },
               {
                 label   : 'Transactions',
                 icon    : RiExchangeLine,
-                color   : 'bg-purple-500',
                 onClick : () => navigate('/admin/transactions'),
               },
               {
                 label   : 'Support Tickets',
                 icon    : RiCustomerService2Line,
-                color   : 'bg-brand-500',
                 onClick : () => navigate('/admin/tickets'),
               },
               {
                 label   : 'Audit Logs',
                 icon    : RiFileShield2Line,
-                color   : 'bg-emerald-500',
                 onClick : () => navigate('/admin/audit'),
               },
               {
                 label   : 'Pending KYC',
                 icon    : RiTimeLine,
-                color   : 'bg-yellow-600',
                 onClick : () => navigate('/admin/users?kycStatus=under_review'),
               },
             ].map((action) => (
@@ -1170,10 +855,10 @@ export default function AdminDashboardPage() {
                 key={action.label}
                 type="button"
                 onClick={action.onClick}
-                className="glass-card-hover p-4 flex flex-col items-center gap-2.5 text-center w-full"
+                className="flex items-center gap-3 w-full text-left"
               >
                 <div
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center ${action.color}`}
+                  className="grid place-items-center"
                 >
                   <action.icon className="text-xl text-white" />
                 </div>
@@ -1181,32 +866,6 @@ export default function AdminDashboardPage() {
                   {action.label}
                 </p>
               </button>
-            ))}
-          </div>
-        </div>
-
-        {/* ── System status footer ─────────────────────────────────────── */}
-        <div className="glass-card p-4">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-8 h-8 rounded-xl bg-green-500/10 flex items-center justify-center flex-shrink-0">
-              <RiShieldCheckLine className="text-green-400 text-sm" />
-            </div>
-            <p className="text-white text-sm font-semibold">System Status</p>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label: 'API Server',    status: 'Operational', color: 'text-green-400' },
-              { label: 'Database',      status: 'Operational', color: 'text-green-400' },
-              { label: 'Email Service', status: 'Operational', color: 'text-green-400' },
-              { label: 'KYC Workflow',  status: 'Running',     color: 'text-green-400' },
-            ].map(({ label, status, color }) => (
-              <div key={label} className="bg-dark-700/40 rounded-xl p-3">
-                <p className="text-dark-400 text-[10px] uppercase tracking-wide mb-1">{label}</p>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 inline-block" />
-                  <p className={`text-xs font-medium ${color}`}>{status}</p>
-                </div>
-              </div>
             ))}
           </div>
         </div>
