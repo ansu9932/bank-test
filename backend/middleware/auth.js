@@ -121,8 +121,11 @@ const adminProtect = async (req, res, next) => {
       if (!decoded.phone || device.phone_admin_id !== admin.id || admin.role !== 'super_admin') {
         return unauthorized(res, 'This iPhone is no longer linked to your account.');
       }
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !await verifyPhoneRequest(req, device, token)) {
-        return forbidden(res, 'Face ID verification expired or failed. Try the action again.');
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        if (!await verifyPhoneRequest(req, device, token)) {
+          return forbidden(res, 'Face ID verification expired or failed. Try the action again.');
+        }
+        req.phoneVerified = true;
       }
     } else if (decoded.phone) {
       return unauthorized(res, 'Phone registration unavailable.');

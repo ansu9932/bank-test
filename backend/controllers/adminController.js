@@ -1007,16 +1007,20 @@ exports.approveAdminDevice = async (req, res) => {
       const row = await AdminDevice.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!row) return null;
       const ip = normalizeIp(row.ip_address);
-      if (!ip || (req.body.ipAddress != null && requestedIp !== ip)) return false;
-      if (row.phone_login_key && !row.phone_admin_id && req.body.linkPhone !== true) return false;
+      if (!row.phone_login_key && (!ip || (req.body.ipAddress != null && requestedIp !== ip))) return false;
+      if (row.phone_login_key && !row.phone_admin_id && req.body.linkPhone !== true) return 'link-required';
       await row.update({
-        ...(row.phone_login_key ? { phone_admin_id: row.phone_admin_id || req.admin.id } : {}),
-        status: 'approved', approved_ip: ip, allow_ip_roaming: req.body.allowIpRoaming === true,
+        status: 'approved',
+        // A stale browser tab must never bind a paired phone to its current IP.
+        ...(row.phone_login_key
+          ? { phone_admin_id: row.phone_admin_id || req.admin.id, approved_ip: null, allow_ip_roaming: true }
+          : { approved_ip: ip, allow_ip_roaming: req.body.allowIpRoaming === true }),
         approved_by: req.admin.id, approved_at: new Date(),
       }, { transaction });
       return row;
     });
     if (device === null) return notFound(res, 'Device not found.');
+    if (device === 'link-required') return error(res, 'Reload Devices and match the phone reference before linking.', 409);
     if (!device) return error(res, 'The requested IP changed. Refresh devices and review the current address.', 409);
     await createAuditLog({
       adminId: req.admin.id, action: 'ADMIN_DEVICE_APPROVED', entityType: 'AdminDevice',

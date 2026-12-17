@@ -16,6 +16,12 @@ router.post('/device-check', authLimiter, adminController.checkAdminDevice);
 // All routes below require admin authentication and an approved device network.
 router.use(adminProtect);
 
+// Runs the exact write authorization path without changing customer data.
+router.post('/test-face-id', (req, res) => {
+  if (!req.phoneVerified) return res.sendStatus(403);
+  return res.sendStatus(204);
+});
+
 router.get('/dashboard', adminController.getDashboardStats);
 
 // Users

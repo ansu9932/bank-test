@@ -63,3 +63,26 @@ test('rejects changes without the right key, session, payload, path and time', a
   assert.equal(await verifyPhoneRequest(req, { ...phone, phone_admin_id: null }, 'session'), false);
   assert.equal(update.mock.callCount(), 0);
 });
+
+test('browser approval flags cannot re-bind a paired phone to an IP', async t => {
+  const db = require('../models');
+  const audit = require('../middleware/auditLogger');
+  t.mock.method(audit, 'createAuditLog', async () => {});
+  const { approveAdminDevice } = require('../controllers/adminController');
+  const device = { ...phone, async update(values) { Object.assign(this, values); } };
+  t.mock.method(db.sequelize, 'transaction', cb => cb({ LOCK: { UPDATE: true } }));
+  t.mock.method(db.AdminDevice, 'findByPk', async () => device);
+  const req = { body: { ipAddress: '192.0.2.50', allowIpRoaming: false },
+    params: { id: device.id }, admin: { id: 'admin' } };
+  const res = { status(code) { this.code = code; return this; }, json() {} };
+  await approveAdminDevice(req, res);
+  assert.equal(res.code, 200);
+  assert.equal(device.allow_ip_roaming, true);
+  assert.equal(device.approved_ip, null);
+  device.phone_login_key = null;
+  device.ip_address = req.body.ipAddress;
+  await approveAdminDevice(req, res);
+  assert.equal(res.code, 200);
+  assert.equal(device.allow_ip_roaming, false);
+  assert.equal(device.approved_ip, req.body.ipAddress);
+});

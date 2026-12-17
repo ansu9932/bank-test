@@ -7,7 +7,7 @@ import { safeFormat } from '../../utils/dateHelpers';
 const statusBadge = { approved: 'badge-success', pending: 'badge-warning', revoked: 'badge-danger' };
 
 function needsNetworkApproval(device) {
-  return device.status === 'approved' && !device.allow_ip_roaming && device.ip_address !== device.approved_ip;
+  return !device.isPhone && device.status === 'approved' && !device.allow_ip_roaming && device.ip_address !== device.approved_ip;
 }
 
 export default function AdminDevicesPage() {
@@ -30,6 +30,18 @@ export default function AdminDevicesPage() {
   };
 
   useEffect(() => { fetchDevices(); /* eslint-disable-next-line */ }, []);
+
+  const testFaceID = async () => {
+    setActing('test');
+    try {
+      await api.post('/admin/test-face-id', {});
+      toast.success('Face ID verified. No account changes were made.');
+    } catch (err) {
+      if (err.response?.status !== 403) toast.error(err.response?.data?.message || 'Verification failed. Try again.');
+    } finally {
+      setActing(null);
+    }
+  };
 
   const act = async (device, action, allowIpRoaming = false) => {
     const { id } = device;
@@ -82,18 +94,18 @@ export default function AdminDevicesPage() {
                     <span className={`badge ${statusBadge[d.status]} text-[10px]`}>{d.status}</span>
                     {isMine && <span className="badge badge-info text-[10px]">This device</span>}
                   </div>
-                  <p className="text-dark-400 text-[11px] mt-1 font-mono truncate">{d.device_id}</p>
+                  {!d.isPhone && <p className="text-dark-400 text-[11px] mt-1 font-mono truncate">{d.device_id}</p>}
                   {installReference && (
                     <p className="text-dark-300 text-xs mt-1 break-all">Phone reference {installReference}</p>
                   )}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-dark-400 mt-1">
-                    {d.ip_address && <span>Latest IP {d.ip_address}</span>}
+                    {!d.isPhone && d.ip_address && <span>Latest IP {d.ip_address}</span>}
                     <span>Added {safeFormat(d.created_at || d.createdAt, 'dd MMM yyyy HH:mm')}</span>
                     {d.last_seen_at && <span>· Last seen {safeFormat(d.last_seen_at, 'dd MMM HH:mm')}</span>}
                   </div>
                   {d.status === 'approved' && (
                     <p className="text-dark-400 text-[11px] mt-1">
-                      {d.allow_ip_roaming ? 'Changing IPs allowed' : d.approved_ip ? `Approved IP ${d.approved_ip}` : 'Uses a configured admin IP'}
+                      {d.isPhone ? 'All networks · Face ID for changes' : d.allow_ip_roaming ? 'Changing IPs allowed' : d.approved_ip ? `Approved IP ${d.approved_ip}` : 'Uses a configured admin IP'}
                     </p>
                   )}
                 </div>
@@ -107,7 +119,12 @@ export default function AdminDevicesPage() {
                       <RiCheckLine /> {installReference ? 'Link account and approve' : 'Approve current IP'}
                     </button>
                   )}
-                  {d.status === 'approved' && (
+                  {d.isPhone && isMine && d.status === 'approved' && (
+                    <button type="button" onClick={testFaceID} className="btn-secondary text-sm" disabled={Boolean(acting)}>
+                      {acting === 'test' ? 'Verifying…' : 'Test Face ID'}
+                    </button>
+                  )}
+                  {!d.isPhone && d.status === 'approved' && (
                     <button type="button" onClick={() => act(d, 'approve', !d.allow_ip_roaming)}
                       disabled={Boolean(acting)} className="btn-ghost text-xs">
                       {d.allow_ip_roaming ? 'Require approved IP' : 'Allow changing IPs'}
