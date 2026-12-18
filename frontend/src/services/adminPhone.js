@@ -31,6 +31,7 @@ function androidMessage(channel, message) {
 
 // Only the server's paired public keys establish identity. The marker just
 // lets older builds fail closed when the native handler is unavailable.
+export const supportsUserDeletion = () => Number(navigator.userAgent.match(/\bAlisterIOSBuild\/(\d+)/)?.[1]) >= 5;
 export const isAdminPhone = () => /\bAlisterAdmin\//.test(navigator.userAgent);
 export async function phoneMessage(message) {
   if (window.AlisterAndroid) return androidMessage(window.AlisterAndroid, message);
@@ -53,6 +54,8 @@ export async function signPhoneRequest(config, token) {
   if (target.origin !== 'https://api.alisterbank.online' || !target.pathname.startsWith('/api/admin/')) {
     throw Error('Unknown admin destination.');
   }
+  const deletingUser = method === 'DELETE' &&
+    /^\/api\/admin\/users\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(target.pathname);
   let body;
   if (config.data instanceof FormData) {
     const hashes = [];
@@ -66,7 +69,7 @@ export async function signPhoneRequest(config, token) {
   }
   try {
     const proof = await phoneMessage({
-      kind: login ? 'login' : 'action', method, path: target.pathname + target.search,
+      kind: login ? 'login' : deletingUser ? 'deleteUser' : 'action', method, path: target.pathname + target.search,
       session: await digest(login ? '' : token), body,
     });
     if (!proof?.signature || !proof?.time) throw Error('Missing signature');

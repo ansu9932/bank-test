@@ -100,3 +100,28 @@ test('Android references require both keys, explicit linking and a valid signatu
   assert.equal(await verifyPhoneRequest(request(login), android, 'session'), false);
   assert.equal(await verifyPhoneRequest(request(), android, 'session'), true);
 });
+
+test('user deletion requires a fresh PIN plus Face ID proof from the linked iPhone', async t => {
+  const path = '/api/admin/users/09eeae80-2f5c-418c-84e9-901f764aec37';
+  const token = 'session';
+  const time = String(Date.now());
+  const phoneWithId = { ...phone, device_id: deviceId };
+  const update = t.mock.method(AdminDevice, 'update', async () => [1]);
+  function deletionRequest(context) {
+    const input = [context, time, 'DELETE', path, sha(token), sha('')].join('\n');
+    return {
+      originalUrl: path, method: 'DELETE', is: () => false,
+      headers: { 'x-admin-time': time, 'x-admin-signature': sign('sha256', Buffer.from(input), action.privateKey).toString('base64') },
+    };
+  }
+
+  const ordinaryProof = deletionRequest('alister-admin-v1');
+  const deletionProof = deletionRequest('alister-admin-delete-user-v1');
+  assert.equal(await verifyPhoneRequest(ordinaryProof, phoneWithId, token), false);
+  assert.equal(await verifyPhoneRequest(deletionProof, { ...phoneWithId, device_id: 'and-' + deviceId.slice(4) }, token), false);
+  assert.equal(await verifyPhoneRequest({ ...deletionProof, originalUrl: path + '/' }, phoneWithId, token), false);
+  assert.equal(await verifyPhoneRequest(deletionProof, phoneWithId, 'different-admin-session'), false);
+  assert.equal(update.mock.callCount(), 0);
+  assert.equal(await verifyPhoneRequest(deletionProof, phoneWithId, token), true);
+  assert.equal(update.mock.callCount(), 1);
+});

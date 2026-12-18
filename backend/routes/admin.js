@@ -3,6 +3,7 @@ const adminController = require('../controllers/adminController');
 const requestController = require('../controllers/requestController');
 const payoutController = require('../controllers/payoutController');
 const activationPayments = require('../controllers/activationPaymentController');
+const { deleteUser } = require('../controllers/adminUserDeletion');
 const { adminProtect, requireRole } = require('../middleware/auth');
 const { authLimiter } = require('../middleware/security');
 const { emailAttachmentUpload } = require('../middleware/upload');
@@ -40,6 +41,7 @@ router.post('/activation-payments/:id/confirm', manageActivationPayments, activa
 router.post('/activation-payments/:id/retry-email', manageActivationPayments, activationPayments.retryEmail);
 
 router.get('/users/:id', adminController.getUserDetails);
+router.delete('/users/:id', requireRole('super_admin'), deleteUser);
 // Re-send a specific onboarding step's email (verification / video-KYC / setup).
 router.post('/users/:id/resend-step', requireRole('super_admin', 'admin', 'kyc_officer'), adminController.resendOnboardingStep);
 // Stream a user's KYC document (Aadhaar/PAN/passport) — admin-token + role protected.

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { RiArrowLeftLine, RiCheckLine, RiCloseLine, RiLockLine, RiLockUnlockLine, RiAddCircleLine, RiSubtractLine, RiDeleteBin6Line } from 'react-icons/ri';
 import api from '../../services/api';
+import { supportsUserDeletion } from '../../services/adminPhone';
 import KYCDocuments from './KYCDocuments';
 import toast from 'react-hot-toast';
 
@@ -21,6 +22,9 @@ const TRANSFER_METHOD_DEFS = [
 
 export default function AdminUserDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const deleteDialog = useRef(null);
+  const [deletingUser, setDeletingUser] = useState(false);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [manualTx, setManualTx] = useState({ type: 'credit', amount: '', description: '', reason: '' });
@@ -149,6 +153,24 @@ export default function AdminUserDetailPage() {
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to update SWIFT email approval'); }
     finally { setEmailApprovalLoading(false); }
   };
+
+  async function deleteUser() {
+    if (deletingUser || user?.id !== id || !supportsUserDeletion()) return;
+    setDeletingUser(true);
+    try {
+      const { data } = await api.delete(`/admin/users/${id}`);
+      if (data?.data?.filesCleaned === false) {
+        toast.error('User deleted. Some files still need cleanup.');
+      } else {
+        toast.success('User deleted.');
+      }
+      navigate('/admin/users', { replace: true });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not delete the user.');
+    } finally {
+      setDeletingUser(false);
+    }
+  }
 
   if (loading) return <div className="flex items-center justify-center h-64"><div className="spinner w-8 h-8" style={{ borderWidth: 3 }} /></div>;
   if (!user) return <p className="text-dark-300">User not found.</p>;
@@ -290,6 +312,38 @@ export default function AdminUserDetailPage() {
                 </button>
               </div>
             </div>
+          )}
+
+          {user.account_status === 'pending' && (
+            <section className="glass-card border border-red-500/25 p-4" aria-label="Delete user">
+              <h2 className="text-white font-semibold text-sm">Delete user</h2>
+              <p className="text-dark-300 text-xs mt-2">
+                Pending users without financial activity can be permanently deleted.
+              </p>
+              {supportsUserDeletion() ? (
+                <button type="button" className="btn-secondary mt-3 min-h-11 w-full justify-center text-sm text-red-400"
+                  onClick={() => deleteDialog.current?.showModal()}>
+                  <RiDeleteBin6Line aria-hidden="true" /> Delete user
+                </button>
+              ) : (
+                <p className="text-dark-300 text-xs mt-2">Open this profile in the updated iPhone app to verify your PIN and Face ID.</p>
+              )}
+              <dialog ref={deleteDialog} aria-labelledby="confirm-delete-title"
+                onCancel={(event) => { if (deletingUser) event.preventDefault(); }}
+                className="w-[min(92vw,28rem)] rounded-2xl border border-red-500/25 bg-dark-800 p-5 text-white backdrop:bg-black/75">
+                <h2 id="confirm-delete-title" className="text-lg font-semibold">Permanently delete this user?</h2>
+                <p className="mt-2 break-words text-sm">{user.first_name} {user.last_name} · {user.customer_id}</p>
+                <p className="mt-2 text-sm text-dark-300">This removes the pending application and its uploaded documents.</p>
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                  <button type="button" disabled={deletingUser} onClick={() => deleteDialog.current?.close()}
+                    className="btn-secondary min-h-11">Cancel</button>
+                  <button type="button" disabled={deletingUser} onClick={deleteUser}
+                    className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                    {deletingUser ? 'Verifying…' : 'Continue with PIN and Face ID'}
+                  </button>
+                </div>
+              </dialog>
+            </section>
           )}
 
           {/* Freeze */}

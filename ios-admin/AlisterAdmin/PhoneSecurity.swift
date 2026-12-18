@@ -121,10 +121,11 @@ struct PhoneKeys: Codable {
         _ = try key.signature(for: image)
     }
 
-    func sign(_ fields: [String: String], context: LAContext?) throws -> [String: String] {
+    func sign(_ fields: [String: String], context: LAContext?, deletingUser: Bool = false) throws -> [String: String] {
         let time = String(Int64(Date().timeIntervalSince1970 * 1000))
         let key = try SigningKey(dataRepresentation: context == nil ? login : action, authenticationContext: context)
-        let text = ["alister-admin-v1", time, fields["method"]!, fields["path"]!,
+        let domain = deletingUser ? "alister-admin-delete-user-v1" : "alister-admin-v1"
+        let text = [domain, time, fields["method"]!, fields["path"]!,
                     fields["session"]!, fields["body"]!].joined(separator: "\n")
         let signature = try key.signature(for: Data(text.utf8))
         return ["time": time, "signature": signature.derRepresentation.base64EncodedString()]
@@ -180,6 +181,8 @@ final class PINController: UIViewController {
     private let hint = UILabel()
     let face = FaceCheck()
     var unlocked: ((PhoneKeys) -> Void)?
+    var verifiedDeletionPIN: (() -> Void)?
+    var cancelled: (() -> Void)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -188,13 +191,13 @@ final class PINController: UIViewController {
         icon.layer.cornerRadius = 20
         icon.clipsToBounds = true
         let title = UILabel()
-        title.text = "Alister Admin"
+        title.text = verifiedDeletionPIN == nil ? "Alister Admin" : "Delete user"
         title.font = .systemFont(ofSize: 24, weight: .semibold)
         hint.font = .preferredFont(forTextStyle: .subheadline)
         hint.textAlignment = .center
         hint.numberOfLines = 0
         hint.textColor = .lightGray
-        hint.text = "Enter your PIN"
+        hint.text = verifiedDeletionPIN == nil ? "Enter your PIN" : "Enter your app PIN to continue to Face ID."
         input.keyboardType = .numberPad
         input.textAlignment = .center
         input.isSecureTextEntry = true
@@ -204,6 +207,13 @@ final class PINController: UIViewController {
         input.accessibilityLabel = "Admin PIN"
         input.addTarget(self, action: #selector(entered), for: .editingChanged)
         let stack = UIStackView(arrangedSubviews: [icon, title, hint, input])
+        if verifiedDeletionPIN != nil {
+            let cancelButton = UIButton(type: .system)
+            cancelButton.setTitle("Cancel deletion", for: .normal)
+            cancelButton.addTarget(self, action: #selector(cancelDeletion), for: .touchUpInside)
+            cancelButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            stack.addArrangedSubview(cancelButton)
+        }
         stack.axis = .vertical
         stack.spacing = 16
         stack.alignment = .center
@@ -227,6 +237,12 @@ final class PINController: UIViewController {
         input.becomeFirstResponder()
     }
 
+    @objc private func cancelDeletion() {
+        input.text = nil
+        input.resignFirstResponder()
+        dismiss(animated: true, completion: cancelled)
+    }
+
     @objc private func entered() {
         guard let value = input.text else { return }
         guard value.utf8.count <= 4, value.utf8.allSatisfy({ (48...57).contains($0) }) else { input.text = ""; return }
@@ -240,6 +256,11 @@ final class PINController: UIViewController {
                 return
             }
             input.resignFirstResponder()
+            if let verifiedDeletionPIN {
+                input.isEnabled = false
+                dismiss(animated: true, completion: verifiedDeletionPIN)
+                return
+            }
             if let keys = try PhoneKeys.existing() { unlocked?(keys); return }
             hint.text = "Verify Face ID to set up this iPhone"
             face.run(on: self, reason: "Set up Face ID for admin changes", operation: { [weak self] context in

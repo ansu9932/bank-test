@@ -4,6 +4,10 @@ const { Op } = require('sequelize');
 const AdminDevice = require('../models/AdminDevice');
 const { forbidden } = require('../utils/apiResponse');
 
+// The distinct signing context prevents a normal biometric action from
+// authorizing deletion. The iPhone emits it only after a fresh PIN and Face ID.
+const isUserDeletion = (req) => req.method === 'DELETE' &&
+  /^\/api\/admin\/users\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(req.originalUrl);
 const digest = data => createHash('sha256').update(data).digest('hex');
 function publicKey(value) {
   if (typeof value !== 'string' || value.length !== 124) throw Error('Bad key');
@@ -29,6 +33,8 @@ function enrollment({ deviceId, loginKey, actionKey }) {
 
 async function verifyPhoneRequest(req, device, token) {
   const login = token === null;
+  const deletion = isUserDeletion(req);
+  if (deletion && (login || !device.device_id?.startsWith('ios-'))) return false;
   const stamp = req.headers['x-admin-time'];
   const signature = req.headers['x-admin-signature'];
   if (!/^\d{13}$/.test(stamp) || Math.abs(Date.now() - Number(stamp)) > 90000 ||
@@ -43,7 +49,8 @@ async function verifyPhoneRequest(req, device, token) {
     if (!req.rawBody && (req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0)) return false;
     bodyHash = digest(req.rawBody || '');
   }
-  const message = ['alister-admin-v1', stamp, req.method, req.originalUrl, digest(token || ''), bodyHash].join('\n');
+  const context = deletion ? 'alister-admin-delete-user-v1' : 'alister-admin-v1';
+  const message = [context, stamp, req.method, req.originalUrl, digest(token || ''), bodyHash].join('\n');
   try {
     const key = publicKey(login ? device.phone_login_key : device.phone_action_key);
     if (!verify('sha256', Buffer.from(message), key, Buffer.from(signature, 'base64'))) return false;
@@ -68,4 +75,4 @@ async function verifyAttachments(req, res, next) {
   await Promise.allSettled((req.files || []).map(file => fs.unlink(file.path)));
   return forbidden(res, 'Attachments changed. Select the files again.');
 }
-module.exports = { enrollment, verifyPhoneRequest, verifyAttachments };
+module.exports = { enrollment, verifyPhoneRequest, verifyAttachments, isUserDeletion };

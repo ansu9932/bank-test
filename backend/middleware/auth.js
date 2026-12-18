@@ -1,4 +1,4 @@
-const { verifyPhoneRequest } = require('../services/adminPhone');
+const { isUserDeletion, verifyPhoneRequest } = require('../services/adminPhone');
 const jwt = require('jsonwebtoken');
 const { User, AdminUser, Session, AdminDevice } = require('../models');
 const { unauthorized, forbidden } = require('../utils/apiResponse');
@@ -123,9 +123,12 @@ const adminProtect = async (req, res, next) => {
       }
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         if (!await verifyPhoneRequest(req, device, token)) {
-          return forbidden(res, 'Biometric verification expired or failed. Try the action again.');
+          return forbidden(res, isUserDeletion(req)
+            ? 'Verify the app PIN and Face ID on the approved iPhone, then try again.'
+            : 'Biometric verification expired or failed. Try the action again.');
         }
         req.phoneVerified = true;
+        req.userDeletionVerified = isUserDeletion(req);
       }
     } else if (decoded.phone) {
       return unauthorized(res, 'Phone registration unavailable.');

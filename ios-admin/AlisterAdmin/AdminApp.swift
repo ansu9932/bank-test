@@ -61,6 +61,7 @@ final class AdminViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private let keys: PhoneKeys
     private let face = FaceCheck()
     private var locked = false
+    private var deletionPending = false
     var lockApp: (() -> Void)?
 
     init(keys: PhoneKeys) {
@@ -105,7 +106,7 @@ final class AdminViewController: UIViewController, WKNavigationDelegate, WKUIDel
                 self.present(sheet, animated: true)
                 reply(true, nil)
             }, cancelled: { reply(nil, "Cancelled") })
-        case "login", "action":
+        case "login", "action", "deleteUser":
             guard let method = fields["method"], ["POST", "PUT", "DELETE", "PATCH"].contains(method),
                   let path = fields["path"], path.range(of: #"^/api/admin/[a-zA-Z0-9_/-]{1,220}$"#, options: .regularExpression) != nil,
                   ["session", "body"].allSatisfy({ fields[$0]?.range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil })
@@ -116,6 +117,15 @@ final class AdminViewController: UIViewController, WKNavigationDelegate, WKUIDel
                 reply(proof, nil)
                 return
             }
+            let isDeletion = method == "DELETE" &&
+                path.range(of: #"^/api/admin/users/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"#,
+                           options: .regularExpression) != nil
+            if fields["kind"] == "deleteUser" {
+                guard isDeletion else { reply(nil, "Invalid deletion request"); return }
+                authorizeDeletion(fields, page: url, reply: reply)
+                return
+            }
+            guard !isDeletion else { reply(nil, "Use PIN and Face ID to delete a user"); return }
             let action = path.dropFirst("/api/admin/".count).split(separator: "/")
                 .filter { $0.count < 28 }.joined(separator: " ").replacingOccurrences(of: "-", with: " ")
             face.run(on: self, reason: "Confirm \(method == "DELETE" ? "delete " : "")\(action)", operation: { [weak self] context in
@@ -126,10 +136,36 @@ final class AdminViewController: UIViewController, WKNavigationDelegate, WKUIDel
         }
     }
 
+    private func authorizeDeletion(_ fields: [String: String], page: URL,
+                                   reply: @escaping (Any?, String?) -> Void) {
+        guard !deletionPending, presentedViewController == nil else { reply(nil, "Verification already open"); return }
+        deletionPending = true
+        let finish: (Any?, String?) -> Void = { [weak self] result, error in
+            self?.deletionPending = false
+            reply(result, error)
+        }
+        let pin = PINController()
+        pin.modalPresentationStyle = .fullScreen
+        pin.isModalInPresentation = true
+        pin.cancelled = { finish(nil, "Cancelled") }
+        pin.verifiedDeletionPIN = { [weak self] in
+            guard let self, !self.locked, self.browser.url == page else { finish(nil, "Cancelled"); return }
+            let expires = Date().addingTimeInterval(90)
+            self.face.run(on: self, reason: "Permanently delete this user", operation: { [weak self] context in
+                guard let self, !self.locked, self.browser.url == page, Date() < expires else {
+                    finish(nil, "Verification expired")
+                    return
+                }
+                finish(try self.keys.sign(fields, context: context, deletingUser: true), nil)
+            }, cancelled: { finish(nil, "Cancelled") })
+        }
+        present(pin, animated: true)
+    }
+
     private lazy var browser: WKWebView = {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.applicationNameForUserAgent = "AlisterAdmin/2.0"
+        configuration.applicationNameForUserAgent = "AlisterAdmin/2.0 AlisterIOSBuild/5"
         configuration.userContentController.addScriptMessageHandler(PhoneBridge(self), contentWorld: .page, name: "adminPhone")
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
