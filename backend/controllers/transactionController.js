@@ -304,6 +304,10 @@ const executeTransfer = async ({
     fromAccount = locked.get(fromAccount.id);
     if (!fromAccount || fromAccount.status !== 'active') throw new Error('Your account is not active.');
 
+    if ((recipient || mode === 'INTERNAL') && locked.get(recipient?.id)?.status !== 'active') {
+      throw new Error('The recipient account is no longer active.');
+    }
+
     const balanceBefore = parseFloat(fromAccount.balance);
     const balanceAfter = balanceBefore - amount;
 

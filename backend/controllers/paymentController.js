@@ -1,3 +1,4 @@
+const { withOpenDepositAccount } = require('../services/depositAccountLock');
 const crypto = require('crypto');
 const { randomUUID } = require('crypto');
 const axios = require('axios');
@@ -141,10 +142,10 @@ exports.createQR = async (req, res) => {
       logger.error(`QR image fetch failed (${orderRef}); falling back to image_url: ${imgErr.message}`);
     }
 
-    // Pre-create the deposit as a PENDING ledger record keyed on orderRef. The
-    // webhook later flips this to completed and credits the balance.
-    try {
-      await Transaction.create({
+    // Publish a checkout only after its ledger entry commits. A removed
+    // account or one closed while the gateway was responding cannot issue it.
+    const ready = await withOpenDepositAccount(account.id, (transaction) =>
+      Transaction.create({
         account_id: account.id,
         reference_number: orderRef,
         transaction_type: 'credit',
@@ -167,11 +168,9 @@ exports.createQR = async (req, res) => {
           inrAmount,
           fxRate: rate,
         },
-      });
-    } catch (txErr) {
-      // Non-fatal: the webhook has a fallback that creates the record on credit.
-      logger.error(`Pending deposit record creation failed (${orderRef}): ${txErr.message}`);
-    }
+      }, { transaction })
+    );
+    if (!ready) return error(res, 'This account can no longer accept deposits.', 409);
 
     logger.info(`UPI QR created: orderRef=${orderRef} qrId=${qr.id} amount=$${amount} (₹${inrAmount} @ ${rate}) user=${req.user.id}`);
 

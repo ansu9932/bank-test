@@ -49,6 +49,7 @@ const User = sequelize.define('User', {
   account_type: { type: DataTypes.ENUM('savings', 'current', 'business_elite'), allowNull: false },
   kyc_status: { type: DataTypes.ENUM('pending', 'under_review', 'video_kyc_pending', 'approved', 'rejected'), defaultValue: 'pending' },
   account_status: { type: DataTypes.ENUM('pending', 'active', 'frozen', 'closed'), defaultValue: 'pending' },
+  archived_at: { type: DataTypes.DATE },
   email_verified: { type: DataTypes.BOOLEAN, defaultValue: false },
   two_factor_enabled: { type: DataTypes.BOOLEAN, defaultValue: false },
   profile_picture: { type: DataTypes.STRING(500) },

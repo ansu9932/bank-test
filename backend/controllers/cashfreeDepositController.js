@@ -1,3 +1,4 @@
+const { withOpenDepositAccount } = require('../services/depositAccountLock');
 const { Account, Transaction } = require('../models');
 const cashfree = require('../utils/cashfree');
 const { creditDeposit } = require('./paymentController');
@@ -56,7 +57,8 @@ exports.create = async (req, res) => {
         return badRequest(res, 'This deposit exceeds ₹100,000. Choose Card or Net Banking.');
       }
       // The ledger record and FX quote must exist before a payment session is returned.
-      [txn, created] = await Transaction.findOrCreate({
+      const pending = await withOpenDepositAccount(account.id, (transaction) => Transaction.findOrCreate({
+        transaction,
         where,
         defaults: {
           account_id: account.id,
@@ -73,7 +75,9 @@ exports.create = async (req, res) => {
             expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
           },
         },
-      });
+      }));
+      if (!pending) return error(res, 'This account can no longer accept deposits.', 409);
+      [txn, created] = pending;
     }
 
     const tags = txn.tags || {};

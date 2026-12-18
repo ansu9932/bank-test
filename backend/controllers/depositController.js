@@ -1,3 +1,4 @@
+const { withOpenDepositAccount } = require('../services/depositAccountLock');
 const { randomUUID } = require('crypto');
 const { Account, Transaction } = require('../models');
 const { createOrder, isConfigured } = require('../utils/razorpay');
@@ -122,10 +123,9 @@ exports.createDepositOrder = async (req, res) => {
     // ── Create the Razorpay Order (amount mapped to paise inside createOrder) ─
     const order = await createOrder({ amount, receipt: orderRef, notes });
 
-    // Pre-create the PENDING ledger record keyed on orderRef. The shared webhook
-    // (payment.captured) flips this to completed and credits the balance.
-    try {
-      await Transaction.create({
+    // Commit the pending ledger record before giving the order to the customer.
+    const pending = await withOpenDepositAccount(account.id, (transaction) =>
+      Transaction.create({
         account_id: account.id,
         reference_number: orderRef,
         transaction_type: 'credit',
@@ -143,11 +143,9 @@ exports.createDepositOrder = async (req, res) => {
           method: paymentMethod,
           userId: String(req.user.id),
         },
-      });
-    } catch (txErr) {
-      // Non-fatal: the webhook has a fallback that creates the record on credit.
-      logger.error(`Pending deposit record creation failed (${orderRef}): ${txErr.message}`);
-    }
+      }, { transaction })
+    );
+    if (!pending) return error(res, 'This account can no longer accept deposits.', 409);
 
     // Method config forwarded to the Razorpay Checkout widget so the chosen rail
     // is preferred/forced in the UI.

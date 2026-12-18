@@ -557,10 +557,15 @@ exports.internalTransfer = async (req, res) => {
       const [firstId, secondId] = [senderAccount.id, recipientAccount.id].sort();
       const lockedA = await Account.findOne({ where: { id: firstId }, transaction: t, lock: t.LOCK.UPDATE });
       const lockedB = await Account.findOne({ where: { id: secondId }, transaction: t, lock: t.LOCK.UPDATE });
-      const lockedSender = lockedA.id === senderAccount.id ? lockedA : lockedB;
-      const lockedRecipient = lockedA.id === recipientAccount.id ? lockedA : lockedB;
+      const lockedSender = lockedA?.id === senderAccount.id ? lockedA : lockedB;
+      const lockedRecipient = lockedA?.id === recipientAccount.id ? lockedA : lockedB;
 
-      if (!lockedSender || lockedSender.status !== 'active') throw new Error('Your account is not active.');
+      if (lockedSender?.id !== senderAccount.id || lockedSender.status !== 'active') {
+        throw new Error('Your account is not active.');
+      }
+      if (lockedRecipient?.id !== recipientAccount.id || lockedRecipient.status !== 'active') {
+        throw new Error('The recipient account is no longer active.');
+      }
       const senderBalanceBefore = parseFloat(lockedSender.balance);
       const senderBalanceAfter = senderBalanceBefore - parsedAmount;
       if (senderBalanceAfter < 0) throw new Error('Insufficient balance');

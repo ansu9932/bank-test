@@ -162,7 +162,7 @@ export default function AdminUserDetailPage() {
       if (data?.data?.filesCleaned === false) {
         toast.error('User deleted. Some files still need cleanup.');
       } else {
-        toast.success('User deleted.');
+        toast.success(data.message || 'User deleted.');
       }
       navigate('/admin/users', { replace: true });
     } catch (err) {
@@ -314,11 +314,11 @@ export default function AdminUserDetailPage() {
             </div>
           )}
 
-          {user.account_status === 'pending' && (
+          {!user.archived_at && (
             <section className="glass-card border border-red-500/25 p-4" aria-label="Delete user">
               <h2 className="text-white font-semibold text-sm">Delete user</h2>
               <p className="text-dark-300 text-xs mt-2">
-                Pending users without financial activity can be permanently deleted.
+                Delete a pending or registered user. The balance must be zero and financial requests must be resolved.
               </p>
               {supportsUserDeletion() ? (
                 <button type="button" className="btn-secondary mt-3 min-h-11 w-full justify-center text-sm text-red-400"
@@ -333,7 +333,7 @@ export default function AdminUserDetailPage() {
                 className="w-[min(92vw,28rem)] rounded-2xl border border-red-500/25 bg-dark-800 p-5 text-white backdrop:bg-black/75">
                 <h2 id="confirm-delete-title" className="text-lg font-semibold">Permanently delete this user?</h2>
                 <p className="mt-2 break-words text-sm">{user.first_name} {user.last_name} · {user.customer_id}</p>
-                <p className="mt-2 text-sm text-dark-300">This removes the pending application and its uploaded documents.</p>
+                <p className="mt-2 text-sm text-dark-300">This removes access and takes the user off the list. If no financial records need to be kept, the profile and its uploads are permanently deleted.</p>
                 <div className="mt-5 flex flex-wrap justify-end gap-2">
                   <button type="button" disabled={deletingUser} onClick={() => deleteDialog.current?.close()}
                     className="btn-secondary min-h-11">Cancel</button>

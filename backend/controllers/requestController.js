@@ -145,6 +145,7 @@ exports.requestDebitCard = async (req, res) => {
     const t = await sequelize.transaction();
     try {
       const locked = await Account.findOne({ where: { id: account.id }, transaction: t, lock: t.LOCK.UPDATE });
+      if (!locked || locked.status !== 'active') throw new Error('Account is no longer active.');
       const balanceBefore = parseFloat(locked.balance);
       const balanceAfter = balanceBefore - fee;
       if (balanceAfter < 0) throw new Error('Insufficient balance');

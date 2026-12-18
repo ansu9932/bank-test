@@ -65,6 +65,7 @@ const runKYCWorkflow = () => {
       const twoMinutesAgo = new Date(Date.now() - STEP_DELAY_MS);
       const users = await User.findAll({
         where: {
+          archived_at: null,
           kyc_status: 'under_review',
           updated_at: { [Op.lte]: twoMinutesAgo },
           video_kyc_completed: false,

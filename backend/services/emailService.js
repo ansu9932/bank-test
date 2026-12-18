@@ -96,138 +96,117 @@ const sendEmail = async ({ to, subject, html, text, attachments }) => {
   return { success: false, error: lastError?.message, attempts: MAX_EMAIL_ATTEMPTS };
 };
 
-// ─── Email Templates ──────────────────────────────────────────────────────────
-//
-// Gmail-compatible architecture: Gmail (web + app) STRIPS <style> blocks and
-// most class selectors, so every visual rule below is INLINE and the layout is
-// built with nested <table> elements (the only reliably-rendered box model in
-// email clients). A single small <style> block is kept ONLY for the responsive
-// @media fallback; if Gmail drops it the inline widths still render correctly.
-
-// LIGHT palette — light emails render consistently across every client
-// (Gmail/Outlook/Apple Mail, light AND dark mode). Dark-designed emails get
-// partially inverted by client dark modes, producing unreadable text.
+// Shared transactional email layout. Inline styles and fluid tables keep the
+// layout usable when a mail client removes media queries or blocks images.
 const BRAND = {
-  crimson: '#c8102e',
-  crimsonDark: '#8b0000',
-  ink: '#f0f1f4',      // footer surface
-  panel: '#ffffff',    // main body surface
-  panelAlt: '#f7f8fa', // detail tables / callouts
-  border: '#e5e7eb',
-  text: '#101623',
-  muted: '#4b5563',
-  faint: '#6b7280',
+  crimson: '#9f1635',
+  crimsonDark: '#711127',
+  ink: '#f7f3ef',
+  panel: '#ffffff',
+  panelAlt: '#f8f6f3',
+  border: '#e5dfd9',
+  text: '#201e27',
+  muted: '#4e4956',
+  faint: '#655d67',
+  tint: '#f9eff1',
 };
 
-/**
- * Render a premium, Gmail-safe email. `content` is a string of <tr> rows that
- * slot into the central body table (each cell already inline-styled).
- */
+const sans = 'Arial, Helvetica, sans-serif';
+const serif = 'Georgia, Times New Roman, serif';
+const siteUrl = (process.env.FRONTEND_URL || 'https://alisterbank.online').replace(/\/+$/, '');
+
 const baseTemplate = (content) => `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
   <meta name="color-scheme" content="light"/>
   <meta name="supported-color-schemes" content="light"/>
   <title>Alister Bank</title>
   <style>
-    /* Responsive fallback only — all critical styling is inline below. */
-    @media only screen and (max-width:620px){
-      .alb-wrap{ width:100% !important; }
-      .alb-pad{ padding-left:24px !important; padding-right:24px !important; }
-      .alb-h1{ font-size:20px !important; }
+    @media only screen and (max-width:480px) {
+      .alb-outer { padding:12px 8px !important; }
+      .alb-pad { padding-left:18px !important; padding-right:18px !important; }
+      .alb-heading { font-size:26px !important; }
     }
   </style>
 </head>
-<body style="margin:0; padding:0; background-color:#f4f5f7; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%;">
-  <!-- Preheader spacing + outer background -->
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f5f7;">
+<body style="margin:0; padding:0; background-color:${BRAND.ink}; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${BRAND.ink}" style="width:100%; background-color:${BRAND.ink};">
     <tr>
-      <td align="center" style="padding:24px 12px;">
-        <table role="presentation" class="alb-wrap" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; font-family:'Segoe UI',Arial,Helvetica,sans-serif;">
-
-          <!-- Header -->
+      <td align="center" class="alb-outer" style="padding:30px 14px;">
+        <!--[if mso]><table role="presentation" width="576" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:576px; table-layout:fixed; font-family:${sans}; color:${BRAND.text};">
           <tr>
-            <td class="alb-pad" align="center" style="background:linear-gradient(135deg,${BRAND.crimson} 0%,${BRAND.crimsonDark} 100%); background-color:${BRAND.crimson}; padding:32px 40px; border-radius:16px 16px 0 0;">
-              <h1 class="alb-h1" style="margin:0; color:#ffffff; font-size:22px; font-weight:700; letter-spacing:1px; font-family:'Segoe UI',Arial,Helvetica,sans-serif;">&#11041; ALISTER BANK</h1>
-              <p style="margin:6px 0 0; color:rgba(255,255,255,0.78); font-size:13px;">Secure Banking &middot; Trusted Worldwide</p>
-            </td>
-          </tr>
-
-          <!-- Body -->
-          ${content}
-
-          <!-- Footer -->
-          <tr>
-            <td class="alb-pad" align="center" style="background-color:${BRAND.ink}; padding:24px 40px; border-radius:0 0 16px 16px; border:1px solid ${BRAND.border}; border-top:none;">
-              <p style="margin:0 0 6px; color:#6b7280; font-size:12px; line-height:1.6;">&copy; ${new Date().getFullYear()} Alister Bank. All rights reserved.</p>
-              <p style="margin:0 0 6px; color:#6b7280; font-size:12px; line-height:1.6;">This is an automated message. Please do not reply to this email.</p>
-              <p style="margin:0 0 12px; font-size:12px;">
-                <a href="${process.env.FRONTEND_URL || '#'}/privacy" style="color:${BRAND.crimson}; text-decoration:none;">Privacy Policy</a>
-                &nbsp;|&nbsp;
-                <a href="${process.env.FRONTEND_URL || '#'}/terms" style="color:${BRAND.crimson}; text-decoration:none;">Terms of Service</a>
-                &nbsp;|&nbsp;
-                <a href="${process.env.FRONTEND_URL || '#'}/support" style="color:${BRAND.crimson}; text-decoration:none;">Contact Support</a>
-              </p>
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <td class="alb-pad" bgcolor="${BRAND.panel}" style="background-color:${BRAND.panel}; border-top:5px solid ${BRAND.crimson}; border-left:1px solid ${BRAND.border}; border-right:1px solid ${BRAND.border}; border-bottom:1px solid ${BRAND.border}; padding:18px 34px;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td style="background-color:#ffffff; border:1px solid ${BRAND.border}; border-radius:8px; padding:12px 16px;">
-                    <p style="margin:0; color:#6b7280; font-size:11px; line-height:1.6;">&#128274; <strong style="color:#4b5563;">Anti-Phishing Notice:</strong> Alister Bank will never ask for your password, PIN, or OTP via phone or email. If you did not request this email, please ignore it.</p>
-                  </td>
+                  <td width="34" height="34" align="center" valign="middle" bgcolor="${BRAND.crimson}" style="width:34px; height:34px; border-radius:6px; background-color:${BRAND.crimson}; color:#ffffff; font:700 20px ${serif};">A</td>
+                  <td style="padding-left:11px; color:${BRAND.text}; font:700 20px ${serif};">Alister Bank</td>
                 </tr>
               </table>
             </td>
           </tr>
-
+          ${content}
+          <tr>
+            <td class="alb-pad" bgcolor="${BRAND.panelAlt}" style="background-color:${BRAND.panelAlt}; padding:24px 34px; border:1px solid ${BRAND.border};">
+              <p style="margin:0 0 7px; color:${BRAND.text}; font-size:13px; line-height:1.5;"><strong>Anti-phishing notice</strong></p>
+              <p style="margin:0 0 17px; color:${BRAND.muted}; font-size:13px; line-height:1.55;">Alister Bank will never ask for your password, PIN, or OTP via phone or email. If you did not request this email, please ignore it.</p>
+              <p style="margin:0 0 12px; font-size:13px; line-height:1.9;">
+                <a href="${siteUrl}/privacy-policy" style="color:${BRAND.crimson}; text-decoration:underline;">Privacy Policy</a>
+                &nbsp;&middot;&nbsp;
+                <a href="${siteUrl}/terms-of-service" style="color:${BRAND.crimson}; text-decoration:underline;">Terms of Service</a>
+                &nbsp;&middot;&nbsp;
+                <a href="${siteUrl}/contact" style="color:${BRAND.crimson}; text-decoration:underline;">Contact Support</a>
+              </p>
+              <p style="margin:0; color:${BRAND.faint}; font-size:12px; line-height:1.55;">This is an automated message. Please do not reply.<br/>&copy; ${new Date().getFullYear()} Alister Bank. All rights reserved.</p>
+            </td>
+          </tr>
         </table>
+        <!--[if mso]></td></tr></table><![endif]-->
       </td>
     </tr>
   </table>
 </body>
 </html>`;
 
-/**
- * Body shell — wraps inner HTML in the dark content panel cell. Returns the
- * <tr> the baseTemplate expects.
- */
 const bodyShell = (innerHtml) => `
   <tr>
-    <td class="alb-pad" style="background-color:${BRAND.panel}; padding:36px 40px; border-left:1px solid ${BRAND.border}; border-right:1px solid ${BRAND.border};">
+    <td class="alb-pad" bgcolor="${BRAND.panel}" style="background-color:${BRAND.panel}; padding:28px 34px 24px; border-left:1px solid ${BRAND.border}; border-right:1px solid ${BRAND.border}; overflow-wrap:anywhere;">
       ${innerHtml}
     </td>
   </tr>`;
 
-/** A pill badge. */
-const badge = (label) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;"><tr><td style="background-color:rgba(200,16,46,0.15); color:${BRAND.crimson}; padding:5px 14px; border-radius:20px; font-size:12px; font-weight:600;">${label}</td></tr></table>`;
+const badge = (label) => `<p style="margin:0 0 9px; color:${BRAND.crimson}; font-size:12px; line-height:1.5; font-weight:700; letter-spacing:0.7px; text-transform:uppercase;">${label}</p>`;
 
-/** A crimson CTA button built bulletproof (table cell) so it renders in Gmail. */
 const button = (label, href) => `
-  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px auto;"><tr>
-    <td align="center" style="background:linear-gradient(135deg,${BRAND.crimson},${BRAND.crimsonDark}); background-color:${BRAND.crimson}; border-radius:8px;">
-      <a href="${href}" target="_blank" style="display:inline-block; padding:14px 36px; color:#ffffff; text-decoration:none; font-weight:600; font-size:15px; font-family:'Segoe UI',Arial,Helvetica,sans-serif;">${label}</a>
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;"><tr>
+    <td align="center" bgcolor="${BRAND.crimson}" style="mso-padding-alt:13px 22px; background-color:${BRAND.crimson}; border-radius:6px;">
+      <a href="${href}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:13px 22px; color:#ffffff; text-decoration:none; font:700 15px/20px ${sans};">${label}</a>
     </td>
   </tr></table>`;
 
-/** An info callout box. */
 const infoBox = (innerHtml) => `
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;"><tr>
-    <td style="background-color:${BRAND.panelAlt}; border-left:3px solid ${BRAND.crimson}; border-radius:6px; padding:16px 20px;">
-      <p style="margin:0; color:#374151; font-size:14px; line-height:1.6;">${innerHtml}</p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; margin:18px 0;"><tr>
+    <td bgcolor="${BRAND.tint}" style="background-color:${BRAND.tint}; border-left:3px solid ${BRAND.crimson}; padding:14px 16px;">
+      <p style="margin:0; color:${BRAND.text}; font-size:14px; line-height:1.6;">${innerHtml}</p>
     </td>
   </tr></table>`;
 
-/** A label/value detail row for transaction-style tables. */
+const detailTable = (rows) => `
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${BRAND.panelAlt}" style="width:100%; table-layout:fixed; margin:18px 0; background-color:${BRAND.panelAlt}; border:1px solid ${BRAND.border}; border-radius:6px;">
+    ${rows}
+  </table>`;
+
 const detailRow = (label, value, valueColor) => `
   <tr>
-    <td style="padding:10px 0; border-bottom:1px solid ${BRAND.border}; color:${BRAND.faint}; font-size:13px;">${label}</td>
-    <td align="right" style="padding:10px 0; border-bottom:1px solid ${BRAND.border}; color:${valueColor || BRAND.text}; font-size:13px; font-weight:600;">${value}</td>
+    <th scope="row" align="left" valign="top" width="41%" style="padding:10px 8px 10px 14px; border-bottom:1px solid ${BRAND.border}; color:${BRAND.faint}; font-size:13px; line-height:1.5; font-weight:400; overflow-wrap:anywhere;">${label}</th>
+    <td align="left" valign="top" style="padding:10px 14px 10px 8px; border-bottom:1px solid ${BRAND.border}; color:${valueColor || BRAND.text}; font-size:13px; line-height:1.5; font-weight:700; word-wrap:break-word; overflow-wrap:anywhere;">${value}</td>
   </tr>`;
 
-const heading = (text) => `<h2 style="margin:0 0 16px; font-size:20px; color:${BRAND.text}; font-weight:700; font-family:'Segoe UI',Arial,Helvetica,sans-serif;">${text}</h2>`;
-const para = (html) => `<p style="margin:0 0 14px; color:${BRAND.muted}; font-size:15px; line-height:1.7;">${html}</p>`;
-const hl = (text) => `<span style="color:${BRAND.crimson}; font-weight:600;">${text}</span>`;
+const heading = (text) => `<h1 class="alb-heading" style="margin:0 0 16px; font:700 30px/1.2 ${serif}; color:${BRAND.text};">${text}</h1>`;
+const para = (html) => `<p style="margin:0 0 14px; color:${BRAND.muted}; font-size:15px; line-height:1.65;">${html}</p>`;
+const hl = (text) => `<span style="color:${BRAND.text}; font-weight:700;">${text}</span>`;
 
 /**
  * Escape user/admin-supplied plain text so it renders literally inside the HTML
@@ -245,13 +224,13 @@ const escapeHtml = (input) => String(input == null ? '' : input)
 
 const sendOTPEmail = async (email, otp, purpose = 'verification') => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128272; Verification Required')}
+    ${badge('Verification Required')}
     ${heading('Your One-Time Password')}
     ${para(`You requested an OTP for <strong>${purpose}</strong>. Use the code below to proceed:`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;"><tr>
-      <td align="center" style="background-color:#1a0a10; border:1px solid rgba(200,16,46,0.3); border-radius:12px; padding:24px;">
-        <div style="font-size:40px; font-weight:800; letter-spacing:10px; color:${BRAND.crimson}; font-family:'Courier New',monospace;">${otp}</div>
-        <p style="margin:10px 0 0; color:#666; font-size:12px;">&#9201; This OTP expires in <strong>5 minutes</strong></p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; margin:18px 0;"><tr>
+      <td align="center" bgcolor="${BRAND.panelAlt}" style="background-color:${BRAND.panelAlt}; border:1px solid ${BRAND.border}; border-radius:6px; padding:18px 10px;">
+        <div style="font:700 34px/1.2 'Courier New', monospace; letter-spacing:5px; color:${BRAND.crimsonDark};">${otp}</div>
+        <p style="margin:7px 0 0; color:${BRAND.muted}; font-size:13px; line-height:1.5;">This OTP expires in <strong>5 minutes</strong></p>
       </td>
     </tr></table>
     ${infoBox('&#9888;&#65039; Never share this OTP with anyone — including Alister Bank staff. Our team will never ask for your OTP.')}
@@ -262,7 +241,7 @@ const sendOTPEmail = async (email, otp, purpose = 'verification') => {
 
 const sendKYCUnderReviewEmail = async (email, name, customerId) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128203; Application Received')}
+    ${badge('Application Received')}
     ${heading('Documents Under Review')}
     ${para(`Dear ${hl(name)},`)}
     ${para('Thank you for applying to <strong>Alister Bank</strong>. We have received your application and documents. Our KYC team is currently reviewing them.')}
@@ -275,7 +254,7 @@ const sendKYCUnderReviewEmail = async (email, name, customerId) => {
 
 const sendVideoKYCEmail = async (email, name, kycLink) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#127909; Video KYC Required')}
+    ${badge('Video KYC Required')}
     ${heading('Complete Your Video KYC')}
     ${para(`Dear ${hl(name)},`)}
     ${para('Your documents have been reviewed. To proceed with account activation, please complete your <strong>Video KYC</strong> verification.')}
@@ -291,7 +270,7 @@ const sendVideoKYCEmail = async (email, name, kycLink) => {
 
 const sendAccountApprovedEmail = async (email, name, setupLink, accountNumber) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#9989; Account Approved!')}
+    ${badge('Account Approved!')}
     ${heading('Welcome to Alister Bank! 🎉')}
     ${para(`Dear ${hl(escapeHtml(name))},`)}
     ${para('Your account has been approved. Complete setup to sign in and access your dashboard.')}
@@ -305,16 +284,16 @@ const sendAccountApprovedEmail = async (email, name, setupLink, accountNumber) =
 
 const sendLoginAlertEmail = async (email, name, loginData) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128276; Login Detected')}
+    ${badge('Login Detected')}
     ${heading('New Login to Your Account')}
     ${para(`Dear ${hl(name)},`)}
     ${para('A new login was detected on your Alister Bank account.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
+    ${detailTable(`
       ${detailRow('Date &amp; Time', loginData.time)}
       ${detailRow('IP Address', loginData.ip)}
       ${detailRow('Device', loginData.device)}
       ${detailRow('Location', loginData.location || 'Unknown')}
-    </table>
+    `)}
     ${para('If this was you, no action is needed. If you don\'t recognize this login, please change your password immediately.')}
   `));
   return sendEmail({ to: email, subject: 'Alister Bank — New Login Detected', html });
@@ -333,21 +312,21 @@ const sendTransferAlertEmail = async (email, name, txData) => {
     ${heading(`Transaction ${isDebit ? 'Debit' : 'Credit'} Alert`)}
     ${para(`Dear ${hl(name)},`)}
     ${para(`A transaction has been ${isDebit ? 'debited from' : 'credited to'} your account.`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${txData.amount}`, isDebit ? '#ef4444' : '#22c55e')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${txData.amount}`, isDebit ? '#9f1635' : '#176449')}
       ${noteRow}
       ${detailRow(isDebit ? 'To Account' : 'From', txData.counterparty)}
       ${detailRow('Mode', txData.mode)}
       ${detailRow('Balance', `$${txData.balance}`)}
       ${detailRow('Date &amp; Time', txData.time)}
-    </table>
+    `)}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — ${isDebit ? 'Debit' : 'Credit'} Alert: $${txData.amount}`, html });
 };
 
 const sendPasswordResetEmail = async (email, name, resetLink) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128273; Password Reset')}
+    ${badge('Password Reset')}
     ${heading('Reset Your Password')}
     ${para(`Dear ${hl(name)},`)}
     ${para('We received a request to reset your Alister Bank password. Click the button below to proceed:')}
@@ -364,16 +343,16 @@ const sendPasswordResetEmail = async (email, name, resetLink) => {
 const sendServiceRequestEmail = async (email, name, { serviceLabel, requestId, createdAt }) => {
   const when = createdAt ? new Date(createdAt).toLocaleString('en-US') : new Date().toLocaleString('en-US');
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128221; Request Received')}
+    ${badge('Request Received')}
     ${heading(`Your ${serviceLabel} Request is Under Review`)}
     ${para(`Dear ${hl(name)},`)}
     ${para(`We've received your request for a <strong>${serviceLabel}</strong>. Our team is reviewing it and will update you as it progresses.`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
+    ${detailTable(`
       ${detailRow('Service', serviceLabel)}
       ${detailRow('Reference', requestId)}
-      ${detailRow('Status', 'Pending Review', '#f59e0b')}
+      ${detailRow('Status', 'Pending Review', '#815311')}
       ${detailRow('Requested On', when)}
-    </table>
+    `)}
     ${infoBox('You\'ll receive another notification once your request has been processed. No action is needed from you right now.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — ${serviceLabel} Request Received`, html });
@@ -385,17 +364,17 @@ const sendServiceRequestEmail = async (email, name, { serviceLabel, requestId, c
  */
 const sendCardIssuedEmail = async (email, name, { tier, network, maskedNumber, expiry }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128179; Card Issued')}
+    ${badge('Card Issued')}
     ${heading(`Your ${tier || ''} ${network || ''} Card is Active`)}
     ${para(`Dear ${hl(name)},`)}
-    ${para(`Great news — your <strong>${tier || ''} ${network || ''}</strong> debit card has been issued and is now <strong style="color:#22c55e;">active</strong>. You can manage it from your Cards dashboard.`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
+    ${para(`Great news — your <strong>${tier || ''} ${network || ''}</strong> debit card has been issued and is now <strong style="color:#176449;">active</strong>. You can manage it from your Cards dashboard.`)}
+    ${detailTable(`
       ${detailRow('Network', network || '—')}
       ${detailRow('Tier', tier || '—')}
       ${detailRow('Card Number', maskedNumber || 'XXXX XXXX XXXX XXXX')}
       ${detailRow('Valid Thru', expiry || '—')}
-      ${detailRow('Status', 'Active', '#22c55e')}
-    </table>
+      ${detailRow('Status', 'Active', '#176449')}
+    `)}
     ${infoBox('&#128274; For your security, your full card number and CVV are shown only inside the secure app — never in email. Manage freeze, ATM, domestic &amp; international controls anytime from your Cards dashboard.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — Your ${tier || ''} Card is Active`, html });
@@ -408,16 +387,16 @@ const sendCardIssuedEmail = async (email, name, { tier, network, maskedNumber, e
 const sendCardRejectedEmail = async (email, name, { tier, reason, refundAmount }) => {
   const refunded = Number(refundAmount) > 0;
   const html = baseTemplate(bodyShell(`
-    ${badge('&#10060; Application Declined')}
+    ${badge('Application Declined')}
     ${heading('Debit Card Application Declined')}
     ${para(`Dear ${hl(name)},`)}
     ${para(`We're sorry — your <strong>${tier || ''}</strong> debit card application could not be approved at this time.`)}
     ${infoBox(`<strong>Reason:</strong> ${reason || 'Your application did not meet the current issuance criteria.'}`)}
     ${refunded
-      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-          ${detailRow('Issuance Fee Refunded', `$${Number(refundAmount).toLocaleString('en-US')}`, '#22c55e')}
+      ? detailTable(`
+          ${detailRow('Issuance Fee Refunded', `$${Number(refundAmount).toLocaleString('en-US')}`, '#176449')}
           ${detailRow('Credited To', 'Your Alister Bank account')}
-        </table>`
+    `)
       : ''}
     ${para('You\'re welcome to re-apply once the noted criteria are met. Our support team is happy to help.')}
   `));
@@ -430,7 +409,7 @@ const sendCardRejectedEmail = async (email, name, { tier, reason, refundAmount }
  */
 const sendCheckbookRejectedEmail = async (email, name) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#10060; Request Declined')}
+    ${badge('Request Declined')}
     ${heading('Cheque Book Request Declined')}
     ${para(`Dear ${hl(name)},`)}
     ${para('We were unable to process your Cheque Book request.')}
@@ -447,14 +426,14 @@ const sendCheckbookRejectedEmail = async (email, name) => {
 const sendCardControlAlertEmail = async (email, name, { tier, maskedNumber, changes, time }) => {
   const list = (changes || []).map((c) => `• ${c}`).join('<br/>');
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128272; Card Control Updated')}
+    ${badge('Card Control Updated')}
     ${heading('Your Card Settings Changed')}
     ${para(`Dear ${hl(name)},`)}
     ${para(`A change was just made to your <strong>${tier || ''}</strong> card${maskedNumber ? ` (${maskedNumber})` : ''}:`)}
     ${infoBox(list || 'Card controls were updated.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
+    ${detailTable(`
       ${detailRow('When', time || new Date().toLocaleString('en-US'))}
-    </table>
+    `)}
     ${infoBox('&#9888;&#65039; If you did NOT make this change, freeze your card immediately and contact support — your account security may be at risk.')}
   `));
   return sendEmail({ to: email, subject: 'Alister Bank — Card Control Updated', html });
@@ -512,7 +491,7 @@ const sendActivationPaymentReceipt = async (email, name, payment, active) => {
  */
 const sendKYCRejectedEmail = async (email, name, reason) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#10060; Verification Not Approved')}
+    ${badge('Verification Not Approved')}
     ${heading('KYC Verification Could Not Be Approved')}
     ${para(`Dear ${hl(name)},`)}
     ${para('Thank you for submitting your KYC details to <strong>Alister Bank</strong>. After review, we were unable to approve your identity verification at this time.')}
@@ -532,20 +511,20 @@ const sendKYCRejectedEmail = async (email, name, reason) => {
  */
 const sendNeftInitiatedEmail = async (email, name, { amount, reference, beneficiary, accountNumber, ifsc, eta, balance, time }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128338; NEFT Initiated')}
+    ${badge('NEFT Initiated')}
     ${heading('Your NEFT Transfer Has Been Initiated')}
     ${para(`Dear ${hl(name)},`)}
     ${para(`We've received your NEFT transfer request and it is now being processed. NEFT is settled in batches, so it usually completes <strong>${eta || 'within a couple of hours'}</strong>. Your account has been debited and the amount is on its way.`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${amount}`, '#f59e0b')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${amount}`, '#815311')}
       ${detailRow('Beneficiary', beneficiary || '—')}
       ${detailRow('Account Number', accountNumber || '—')}
       ${detailRow('IFSC', ifsc || '—')}
       ${detailRow('Reference', reference || '—')}
-      ${detailRow('Status', 'Processing', '#f59e0b')}
+      ${detailRow('Status', 'Processing', '#815311')}
       ${detailRow('Expected to complete', eta || '—')}
       ${detailRow('Date &amp; Time', time)}
-    </table>
+    `)}
     ${infoBox('&#9201; No action is needed from you. We\'ll send you another email as soon as your NEFT transfer is completed.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — NEFT Transfer Initiated: $${amount}`, html });
@@ -556,20 +535,20 @@ const sendNeftInitiatedEmail = async (email, name, { amount, reference, benefici
  */
 const sendNeftCompletedEmail = async (email, name, { amount, reference, beneficiary, accountNumber, ifsc, balance, time }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#9989; NEFT Completed')}
+    ${badge('NEFT Completed')}
     ${heading('Your NEFT Transfer Is Complete')}
     ${para(`Dear ${hl(name)},`)}
     ${para('Good news — your NEFT transfer has been processed and credited to the beneficiary successfully.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${amount}`, '#22c55e')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${amount}`, '#176449')}
       ${detailRow('Beneficiary', beneficiary || '—')}
       ${detailRow('Account Number', accountNumber || '—')}
       ${detailRow('IFSC', ifsc || '—')}
       ${detailRow('Reference', reference || '—')}
-      ${detailRow('Status', 'Completed', '#22c55e')}
+      ${detailRow('Status', 'Completed', '#176449')}
       ${balance != null ? detailRow('Account Balance', `$${balance}`) : ''}
       ${detailRow('Date &amp; Time', time)}
-    </table>
+    `)}
     ${para('Thank you for banking with Alister Bank.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — NEFT Transfer Completed: $${amount}`, html });
@@ -582,19 +561,19 @@ const sendNeftCompletedEmail = async (email, name, { amount, reference, benefici
  */
 const sendNeftFailedEmail = async (email, name, { amount, reference, beneficiary, reason, refundAmount, balance, time }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#10060; NEFT Failed')}
+    ${badge('NEFT Failed')}
     ${heading('Your NEFT Transfer Could Not Be Completed')}
     ${para(`Dear ${hl(name)},`)}
     ${para('We\'re sorry — your NEFT transfer could not be completed and has been reversed.')}
     ${infoBox(`<strong>Reason:</strong> ${reason || 'The beneficiary bank did not respond.'}`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${amount}`, '#ef4444')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${amount}`, '#9f1635')}
       ${detailRow('Beneficiary', beneficiary || '—')}
       ${detailRow('Reference', reference || '—')}
-      ${detailRow('Refunded to your account', `$${refundAmount}`, '#22c55e')}
+      ${detailRow('Refunded to your account', `$${refundAmount}`, '#176449')}
       ${balance != null ? detailRow('Account Balance', `$${balance}`) : ''}
       ${detailRow('Date &amp; Time', time)}
-    </table>
+    `)}
     ${para('The full amount has been refunded to your Alister Bank account. You\'re welcome to try the transfer again later, or contact support if the issue continues.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — NEFT Transfer Failed (Refunded): $${amount}`, html });
@@ -608,21 +587,21 @@ const sendNeftFailedEmail = async (email, name, { amount, reference, beneficiary
  */
 const sendSwiftInitiatedEmail = async (email, name, { amount, reference, beneficiary, bank, swiftCode, country, eta, balance, time, disclaimer }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#127760; SWIFT Transfer Initiated')}
+    ${badge('SWIFT Transfer Initiated')}
     ${heading('Your International (SWIFT) Transfer Has Been Initiated')}
     ${para(`Dear ${hl(name)},`)}
     ${para(`We've received your international SWIFT transfer request and it is now being processed. Cross-border wires are cleared through correspondent banks, so this transfer <strong>${eta || 'typically takes a few business days'}</strong>. Your account has been debited while the wire is in transit.`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${amount}`, '#f59e0b')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${amount}`, '#815311')}
       ${detailRow('Beneficiary', beneficiary || '—')}
       ${detailRow('Beneficiary Bank', bank || '—')}
       ${detailRow('SWIFT / BIC', swiftCode || '—')}
       ${detailRow('Destination', country || '—')}
       ${detailRow('Reference', reference || '—')}
-      ${detailRow('Status', 'Processing', '#f59e0b')}
+      ${detailRow('Status', 'Processing', '#815311')}
       ${detailRow('Expected delivery', eta || '—')}
       ${detailRow('Date &amp; Time', time)}
-    </table>
+    `)}
     ${para('No action is needed from you. We\'ll email you again as soon as the transfer is completed or if anything changes.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — SWIFT Transfer Initiated: $${amount}`, html });
@@ -637,20 +616,20 @@ const sendSwiftInitiatedEmail = async (email, name, { amount, reference, benefic
  */
 const sendSwiftApprovalRequestEmail = async (email, name, { amount, reference, beneficiary, bank, swiftCode, country, eta, approveLink, expiresIn, time }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#127760; Payment Processing')}
+    ${badge('Payment Processing')}
     ${heading('Your SWIFT Transfer Is Processing — Approval Required')}
     ${para(`Dear ${hl(name)},`)}
     ${para(`Your international SWIFT transfer request has been received and is <strong>awaiting your approval</strong>. Review the details below and approve the transaction to release the wire${eta ? ` — it then <strong>${eta}</strong>` : ''}.`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${amount}`, '#f59e0b')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${amount}`, '#815311')}
       ${detailRow('Beneficiary', beneficiary || '—')}
       ${detailRow('Beneficiary Bank', bank || '—')}
       ${detailRow('SWIFT / BIC', swiftCode || '—')}
       ${detailRow('Destination', country || '—')}
       ${detailRow('Reference', reference || '—')}
-      ${detailRow('Status', 'Awaiting your approval', '#f59e0b')}
+      ${detailRow('Status', 'Awaiting your approval', '#815311')}
       ${detailRow('Date &amp; Time', time)}
-    </table>
+    `)}
     ${button('Approve this transaction →', approveLink)}
     ${para(`If the button doesn't open, copy this link into your browser:<br/><a href="${approveLink}" target="_blank" style="color:#dc2626; word-break:break-all;">${approveLink}</a>`)}
     ${infoBox(`&#9201; This approval link expires in <strong>${expiresIn || '24 hours'}</strong>. You'll be asked to confirm with a one-time code sent to this email address.`)}
@@ -664,21 +643,21 @@ const sendSwiftApprovalRequestEmail = async (email, name, { amount, reference, b
  */
 const sendSwiftCompletedEmail = async (email, name, { amount, reference, beneficiary, bank, swiftCode, country, balance, time, disclaimer }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#9989; SWIFT Transfer Completed')}
+    ${badge('SWIFT Transfer Completed')}
     ${heading('Your International (SWIFT) Transfer Is Complete')}
     ${para(`Dear ${hl(name)},`)}
     ${para('Good news — your international SWIFT transfer has been processed and released to the beneficiary bank successfully.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${amount}`, '#22c55e')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${amount}`, '#176449')}
       ${detailRow('Beneficiary', beneficiary || '—')}
       ${detailRow('Beneficiary Bank', bank || '—')}
       ${detailRow('SWIFT / BIC', swiftCode || '—')}
       ${detailRow('Destination', country || '—')}
       ${detailRow('Reference', reference || '—')}
-      ${detailRow('Status', 'Completed', '#22c55e')}
+      ${detailRow('Status', 'Completed', '#176449')}
       ${balance != null ? detailRow('Account Balance', `$${balance}`) : ''}
       ${detailRow('Date &amp; Time', time)}
-    </table>
+    `)}
     ${para('Thank you for banking with Alister Bank.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — SWIFT Transfer Completed: $${amount}`, html });
@@ -694,20 +673,20 @@ const sendSwiftCompletedEmail = async (email, name, { amount, reference, benefic
 const sendSwiftBeneficiaryEmail = async (email, { beneficiaryName, beneficiaryAccount, beneficiaryBank, senderName, amount, reference, time, eta }) => {
   const safeName = escapeHtml(beneficiaryName || 'Customer');
   const html = baseTemplate(bodyShell(`
-    ${badge('&#127760; Incoming SWIFT Transfer')}
+    ${badge('Incoming SWIFT Transfer')}
     ${heading('An International Transfer Is On Its Way to You')}
     ${para(`Dear ${hl(safeName)},`)}
     ${para('We have successfully received a request to initiate an <strong>international SWIFT transfer</strong> to your account. The transaction has been processed and is currently on its way.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
+    ${detailTable(`
       ${detailRow('Beneficiary Name', safeName)}
       ${detailRow('Beneficiary Account', escapeHtml(beneficiaryAccount || '—'))}
       ${detailRow('Beneficiary Bank', escapeHtml(beneficiaryBank || '—'))}
       ${detailRow('Sender Name', escapeHtml(senderName || '—'))}
-      ${detailRow('Amount', `$${amount} USD`, '#22c55e')}
+      ${detailRow('Amount', `$${amount} USD`, '#176449')}
       ${detailRow('Reference Number', escapeHtml(reference || '—'))}
       ${detailRow('Date &amp; Time', escapeHtml(time || '—'))}
       ${detailRow('Transfer Mode', 'SWIFT')}
-    </table>
+    `)}
     ${infoBox(`&#9201; <strong>Estimated Completion:</strong> International SWIFT transfers typically take <strong>${eta || '1 to 3 business days'}</strong> to be fully processed and credited to your account by your receiving bank.`)}
     ${para(`If you have any questions regarding this incoming transfer, please reference <strong>${escapeHtml(reference || '')}</strong> when contacting customer support.`)}
     ${infoBox('&#128274; <strong>Security Notice:</strong> Alister Bank will never ask for your OTP, PIN, or password.')}
@@ -721,20 +700,20 @@ const sendSwiftBeneficiaryEmail = async (email, { beneficiaryName, beneficiaryAc
  */
 const sendSwiftFailedEmail = async (email, name, { amount, reference, beneficiary, country, reason, refundAmount, balance, time, disclaimer }) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#10060; SWIFT Transfer Failed')}
+    ${badge('SWIFT Transfer Failed')}
     ${heading('Your International (SWIFT) Transfer Could Not Be Completed')}
     ${para(`Dear ${hl(name)},`)}
     ${para('We\'re sorry — your international SWIFT transfer could not be completed and has been reversed.')}
     ${infoBox(`<strong>Reason:</strong> ${reason || 'The beneficiary/correspondent bank could not process the wire.'}`)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${BRAND.panelAlt}; border-radius:10px; padding:4px 20px; margin:20px 0;">
-      ${detailRow('Amount', `$${amount}`, '#ef4444')}
+    ${detailTable(`
+      ${detailRow('Amount', `$${amount}`, '#9f1635')}
       ${detailRow('Beneficiary', beneficiary || '—')}
       ${detailRow('Destination', country || '—')}
       ${detailRow('Reference', reference || '—')}
-      ${detailRow('Refunded to your account', `$${refundAmount}`, '#22c55e')}
+      ${detailRow('Refunded to your account', `$${refundAmount}`, '#176449')}
       ${balance != null ? detailRow('Account Balance', `$${balance}`) : ''}
       ${detailRow('Date &amp; Time', time)}
-    </table>
+    `)}
     ${para('The full amount has been refunded to your Alister Bank account. You\'re welcome to try again later, or contact support if the issue continues.')}
   `));
   return sendEmail({ to: email, subject: `Alister Bank — SWIFT Transfer Failed (Refunded): $${amount}`, html });
@@ -766,7 +745,7 @@ const sendAdminBroadcastEmail = async (email, { subject, body, name, greet = tru
   const greeting = greet && name ? para(`Dear ${hl(escapeHtml(name))},`) : '';
 
   const html = baseTemplate(bodyShell(`
-    ${badge('&#9993;&#65039; A Message from Alister Bank')}
+    ${badge('A Message from Alister Bank')}
     ${heading(escapeHtml(subject))}
     ${greeting}
     ${paragraphs.join('\n') || para('')}
@@ -792,15 +771,15 @@ const sendAdminBroadcastEmail = async (email, { subject, body, name, greet = tru
  */
 const sendStatementEmail = async (email, { name, accountNumber, startDate, endDate, pdfBuffer } = {}) => {
   const html = baseTemplate(bodyShell(`
-    ${badge('&#128196; Account Statement')}
+    ${badge('Account Statement')}
     ${heading('Your Requested Statement')}
     ${para(`Dear ${hl(escapeHtml(name))},`)}
     ${para('As requested, please find your <strong>Alister Bank account statement</strong> attached to this email as a PDF document.')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;">
+    ${detailTable(`
       ${detailRow('Account', escapeHtml(accountNumber || '—'))}
       ${detailRow('Statement Period', `${escapeHtml(startDate)} to ${escapeHtml(endDate)}`)}
       ${detailRow('Generated On', new Date().toLocaleString())}
-    </table>
+    `)}
     ${infoBox('&#128274; This statement contains sensitive financial information. If you did not request this statement, please contact support immediately and change your password.')}
   `));
   return sendEmail({

@@ -333,6 +333,7 @@ async function ensureActivationColumns() {
   const qi = sequelize.getQueryInterface();
   for (const [table, columns] of Object.entries({
     accounts: { activation_deposit_due_at: { type: DataTypes.DATE } },
+    users: { archived_at: { type: DataTypes.DATE } },
     admin_devices: {
       approved_ip: { type: DataTypes.STRING(50) },
       allow_ip_roaming: { type: DataTypes.BOOLEAN, defaultValue: false },

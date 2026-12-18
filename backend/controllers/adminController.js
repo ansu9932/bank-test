@@ -132,8 +132,8 @@ exports.getDashboardStats = async (req, res) => {
       totalUsers, pendingKYC, activeAccounts, frozenAccounts,
       totalTransactions, todayTx, pendingTickets,
     ] = await Promise.all([
-      User.count(),
-      User.count({ where: { kyc_status: { [Op.in]: ['under_review', 'video_kyc_pending'] } } }),
+      User.count({ where: { archived_at: null } }),
+      User.count({ where: { archived_at: null, kyc_status: { [Op.in]: ['under_review', 'video_kyc_pending'] } } }),
       Account.count({ where: { status: 'active' } }),
       Account.count({ where: { status: 'frozen' } }),
       Transaction.count({ where: { status: 'success' } }),
@@ -198,7 +198,7 @@ exports.getDashboardStats = async (req, res) => {
 exports.getUsers = async (req, res) => {
   try {
     const { page = 1, limit = 20, search, status, kycStatus } = req.query;
-    const where = {};
+    const where = { archived_at: null };
     if (status) where.account_status = status;
     if (kycStatus) where.kyc_status = kycStatus;
     if (search) {
@@ -248,7 +248,7 @@ exports.getUserDetails = async (req, res) => {
         },
       ],
     });
-    if (!user) return notFound(res, 'User not found.');
+    if (!user || user.archived_at) return notFound(res, 'User not found.');
 
     // Enrich KYC documents with a resolvable web URL + secure stream path so the
     // admin UI can render direct view links (with a clean fallback when empty).
@@ -435,7 +435,7 @@ exports.rejectKYC = async (req, res) => {
 exports.getKYCQueue = async (req, res) => {
   try {
     const users = await User.findAll({
-      where: { kyc_status: { [Op.in]: ['video_kyc_pending', 'under_review'] } },
+      where: { archived_at: null, kyc_status: { [Op.in]: ['video_kyc_pending', 'under_review'] } },
       attributes: { exclude: ['password_hash', 'security_pin'] },
       include: [
         { model: Account, as: 'account', attributes: ['account_number', 'status', 'account_type', 'balance'] },
@@ -1152,7 +1152,7 @@ function computeOnboardingSteps(user, account) {
 exports.getOnboardingProgress = async (req, res) => {
   try {
     const { page = 1, limit = 20, search, includeCompleted } = req.query;
-    const where = {};
+    const where = { archived_at: null };
 
     // By default only show users still mid-onboarding (setup not completed).
     if (!includeCompleted || includeCompleted === 'false') {
@@ -1494,7 +1494,7 @@ exports.uploadEmailAttachments = async (req, res) => {
 // the send the same way it does for a hand-picked selection.
 exports.getUserIds = async (req, res) => {
   try {
-    const where = { email: { [Op.ne]: null } };
+    const where = { archived_at: null, email: { [Op.ne]: null } };
     if (req.query.onlyActive === 'true') where.account_status = 'active';
     const rows = await User.findAll({ where, attributes: ['id'] });
     return success(res, { ids: rows.map((r) => r.id), total: rows.length });
@@ -1587,7 +1587,7 @@ exports.sendManualEmail = async (req, res) => {
 
     const recipients = idList.length > 0
       ? await User.findAll({
-          where: { id: { [Op.in]: idList }, email: { [Op.ne]: null } },
+          where: { id: { [Op.in]: idList }, archived_at: null, email: { [Op.ne]: null } },
           attributes: ['id', 'first_name', 'email'],
         })
       : [];
