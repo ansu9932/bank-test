@@ -22,7 +22,7 @@ const services = [
 ];
 const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 const startWords = ['hi', 'hello', 'start', 'menu', 'hi alister', 'namaste', 'नमस्ते', 'मेनू', 'हिंदी', 'हिन्दी', 'hindi', 'english'];
-const stopWords = ['stop', 'unsubscribe', 'cancel', 'बंद', 'रोकें'];
+const stopWords = ['stop', 'unsubscribe', 'cancel', 'logout', 'sign out', 'बंद', 'रोकें'];
 
 function menu(hi) {
   const title = hi ? 'व्हाट्सऐप बैंकिंग • स्वचालित सहायता\nएक नंबर भेजें।' : 'Automated WhatsApp guide · 2 min\nReply with a number. Open the matching page to continue.';

@@ -809,6 +809,12 @@ const start = async () => {
     const isPrimaryWorker = workerInstance === undefined || workerInstance === '0';
 
     if (isPrimaryWorker) {
+      try {
+        const { listenBanking, createBanking } = require('./services/whatsappBanking');
+        listenBanking(createBanking());
+      } catch {
+        logger.warn('Private chat socket unavailable. Verification disabled.');
+      }
       // Start cron jobs (KYC automated workflow, cleanup, daily limit reset).
       // Wrapped so any background crash is piped explicitly to stdout for the
       // Hostinger live tracking dashboard.

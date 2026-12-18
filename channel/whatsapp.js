@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { normalize, startWords, stopWords, reply } = require('./menu');
+const { privateChats } = require('./banking');
 
 const maxAge = 5 * 60_000;
 const hmac = (key, value, algorithm = 'sha256') => crypto.createHmac(algorithm, key).update(value).digest('hex');
@@ -40,7 +41,7 @@ function createClient(key, request = fetch) {
   };
 }
 
-function createChannel({ call, secret, database, clock = Date.now }) {
+function createChannel({ call, secret, database, bank, clock = Date.now }) {
   if (typeof secret !== 'string' || secret.length < 32) throw Error('Webhook key required');
   const db = new DatabaseSync(database);
   db.exec(`
@@ -55,11 +56,13 @@ function createChannel({ call, secret, database, clock = Date.now }) {
   const get = key => db.prepare('SELECT value FROM preferences WHERE name=?').get(key)?.value;
   const stats = { replies: 0, failures: 0, lastSent: null };
   let pairing, changing = false, epoch = 0;
+  const chats = bank && privateChats({ bank, call, clock });
   const pending = new Map();
   const atLimit = (sender, now) =>
-    db.prepare('SELECT count(*) AS n FROM receipts WHERE sender=? AND seen>?').get(sender, now - 60000).n >= 15 ||
+    db.prepare('SELECT count(*) AS n FROM receipts WHERE sender=? AND seen>?').get(sender, now - 60000).n >= (chats?.active(sender) ? 30 : 15) ||
     db.prepare('SELECT count(*) AS n FROM receipts WHERE seen>?').get(now - 60000).n >= 300;
   function prune() {
+    chats?.prune();
     db.prepare('DELETE FROM receipts WHERE seen < ?').run(clock() - maxAge * 2);
     db.prepare('DELETE FROM conversations WHERE expires < ?').run(clock());
   }
@@ -68,6 +71,7 @@ function createChannel({ call, secret, database, clock = Date.now }) {
   cleanup.unref();
   function reset() {
     epoch++;
+    chats?.clear();
     pairing = null;
     db.exec('DELETE FROM preferences; DELETE FROM conversations;');
   }
@@ -85,6 +89,8 @@ function createChannel({ call, secret, database, clock = Date.now }) {
       if (!number) return { state: 'IDENTIFYING' };
       const identity = hmac(secret, link + ':' + number);
       if (get('identity') !== identity && link === get('link')) {
+        epoch++;
+        chats?.clear();
         db.exec('DELETE FROM conversations');
         set('published', '');
         set('identity', identity);
@@ -127,6 +133,9 @@ function createChannel({ call, secret, database, clock = Date.now }) {
             },
           });
         } else if (current.state === 'STOPPED' || current.state === 'FAILED') {
+          epoch++;
+          chats?.clear();
+          db.exec('DELETE FROM conversations');
           set('published', '');
           await call('/sessions/default/' + (current.state === 'STOPPED' ? 'start' : 'restart'), 'POST', {});
         }
@@ -134,11 +143,30 @@ function createChannel({ call, secret, database, clock = Date.now }) {
       } else if (action === 'publish' || action === 'hide') {
         if (action === 'publish' && (current.state !== 'WORKING' || current.number !== confirmNumber)) return { conflict: true };
         epoch++;
+        chats?.clear();
         set('published', action === 'publish' ? hmac(secret, get('link') + ':' + current.number) : '');
         db.exec('DELETE FROM conversations');
       } else return { conflict: true };
       return await status(actor, action === 'pair');
     } finally { changing = false; }
+  }
+
+  async function connected({ number, revision, sender }) {
+    if (changing || revision !== epoch || get('published')) return false;
+    const live = await status(null);
+    return !changing && epoch === revision && live.state === 'WORKING' && !live.published && live.number === number &&
+      !!db.prepare('SELECT 1 FROM conversations WHERE sender=? AND expires>?').get(sender, clock());
+  }
+
+  async function send(chatId, text) {
+    try {
+      await call('/sendText', 'POST', { session: 'default', chatId, text, linkPreview: false });
+      stats.replies++;
+      stats.lastSent = clock();
+    } catch (err) {
+      stats.failures++;
+      throw err;
+    }
   }
 
   async function handle(raw, headers) {
@@ -176,13 +204,16 @@ function createChannel({ call, secret, database, clock = Date.now }) {
 
   async function respond({ p, event, sender, link, now, revision }) {
     const id = hmac(secret, 'message:' + sender + ':' + p.id);
-    const word = normalize(p.body);
+    const word = normalize(p.body).replace(/^(hi|hello|menu|start)[!.]+$/, '$1');
     const privateStart = word === normalize(invitation(link));
     const existing = db.prepare('SELECT language FROM conversations WHERE sender=? AND expires>?').get(sender, now);
-    if (!existing && !privateStart && !(get('published') && startWords.includes(word))) return 204;
+    if (!existing && !privateStart && !((get('published') || chats) && startWords.includes(word))) return 204;
     if (db.prepare('SELECT 1 FROM receipts WHERE event=?').get(id)) return 204;
     const stopping = stopWords.includes(word);
-    if (stopping) db.prepare('DELETE FROM conversations WHERE sender=?').run(sender);
+    if (stopping) {
+      db.prepare('DELETE FROM conversations WHERE sender=?').run(sender);
+      chats?.stop(sender);
+    }
     if (atLimit(sender, now)) return 204;
 
     // Check the live linked identity before accepting an invitation or returning any reply.
@@ -190,23 +221,32 @@ function createChannel({ call, secret, database, clock = Date.now }) {
     const live = await status(null);
     if (identity !== get('identity') || revision !== epoch || changing || live.state !== 'WORKING' || link !== get('link') || atLimit(sender, now) ||
         (numberOf(event.me) && numberOf(event.me) !== live.number) ||
-        (live.number + '@c.us') === p.from || (!live.published && !privateStart && !existing)) return 204;
+        (live.number + '@c.us') === p.from) return 204;
+    if (!live.published && !privateStart && !existing) {
+      // A time-limited test sender may start with HI. It still needs the original email.
+      if (!chats || !(await chats.admitted(p.from, live.number)) || changing || revision !== epoch) return 204;
+    }
     // Reserve first. An ambiguous send timeout must never result in a duplicate WhatsApp message.
     if (!db.prepare('INSERT OR IGNORE INTO receipts VALUES (?,?,?)').run(id, sender, now).changes) return 204;
     const language = word === 'english' ? 'en' : /[\u0900-\u097f]|^hindi$/.test(word) ? 'hi' : existing?.language || 'en';
     if (!stopping) db.prepare('INSERT OR REPLACE INTO conversations VALUES (?,?,?)').run(sender, language, now + 30 * 60_000);
-    const answer = stopping ? (language === 'hi' ? 'बातचीत बंद कर दी गई है।' : 'Chat ended. No further replies until you start again.') :
-      reply(privateStart ? 'hi' : word, language);
-    try {
-      await call('/sendText', 'POST', { session: 'default', chatId: p.from, text: answer, linkPreview: false });
-      stats.replies++;
-      stats.lastSent = now;
-    } catch {
-      stats.failures++;
-      return 502;
+    let answer;
+    if (stopping) answer = language === 'hi' ? 'बातचीत बंद कर दी गई है।' : 'Chat ended. No further replies until you start again.';
+    else if (chats && !live.published) {
+      const context = { from: p.from, sender, word: privateStart ? 'hi' : word, language, number: live.number, revision };
+      try { answer = await chats.respond(context); }
+      catch {
+        answer = language === 'hi' ? 'सेवा उपलब्ध नहीं है। फिर कोशिश करें या STOP भेजें।' :
+          'Banking is temporarily unavailable. Try again or send STOP.';
+      }
+      if (!answer || !(await connected(context))) return 204;
+    } else {
+      answer = reply(privateStart ? 'hi' : word, language);
     }
+    try { await send(p.from, answer); } catch { return 502; }
     return 204;
   }
-  return { status, change, handle, stats, close() { clearInterval(cleanup); db.close(); } };
+  return { status, change, handle, stats,
+    close() { clearInterval(cleanup); chats?.clear(); db.close(); } };
 }
 module.exports = { createChannel, createClient, numberOf, verifySignature };

@@ -9,6 +9,9 @@ import './whatsapp.css';
 function Preview({ samples }) {
   const [topic, setTopic] = useState(0);
   const [language, setLanguage] = useState('en');
+  const [verified, setVerified] = useState(true);
+  const privatePreview = verified && !!samples[0]?.verified;
+  const replies = privatePreview ? samples.map(s => s.verified) : samples;
   return (
     <section className="wa-panel wa-preview">
       <div className="wa-row">
@@ -18,19 +21,23 @@ function Preview({ samples }) {
             onClick={() => setLanguage(lang)}>{lang === 'en' ? 'English' : 'हिंदी'}</button>)}
         </div>
       </div>
+      {samples[0]?.verified && <div className="wa-tabs" aria-label="Reply type">
+        <button type="button" aria-pressed={verified} onClick={() => setVerified(true)}>Verified chat</button>
+        <button type="button" aria-pressed={!verified} onClick={() => setVerified(false)}>Public guide</button>
+      </div>}
       <label className="wa-label">
         Preview a menu choice
         <select value={topic} onChange={e => setTopic(Number(e.target.value))}>
-          {samples.map(({ label }, i) => <option key={i} value={i}>{i ? i + '. ' : ''}{label}</option>)}
+          {replies.map(({ label }, i) => <option key={i} value={i}>{i ? i + '. ' : ''}{label}</option>)}
         </select>
       </label>
       <div className="wa-thread">
-        <div className="wa-bubble wa-out">{topic || (language === 'hi' ? 'नमस्ते' : 'Hi Alister')}</div>
+        <div className="wa-bubble wa-out">{topic || (privatePreview ? 'MENU' : language === 'hi' ? 'नमस्ते' : 'Hi Alister')}</div>
         <div className="wa-bubble wa-in" lang={language} aria-live="polite">
-          {samples[topic]?.[language]?.split('*').map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}
+          {replies[topic]?.[language]?.split('*').map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}
         </div>
       </div>
-      <p className="wa-note">These examples use the bot’s actual replies. Previewing them sends no messages.</p>
+      <p className="wa-note">Sample data only. Previewing replies sends no messages.</p>
     </section>
   );
 }
@@ -152,7 +159,7 @@ export default function AdminWhatsAppPage() {
             {working && <>
               <p className="wa-phone">+{info.number}</p>
               <p>{live ? 'The website shows this number. Visitors can open WhatsApp and send the greeting to start.' :
-                'The website hides this number. Open this invitation from a different WhatsApp account and send the prefilled message.'}</p>
+                'Send the prefilled invitation from the WhatsApp number registered to your test customer. Keep the link private.'}</p>
               {!live && <input className="wa-link" value={link} readOnly aria-label="Private test invitation" onFocus={e => e.target.select()} />}
               <div className="wa-actions">
                 <button type="button" className="wa-btn" onClick={copy}>
@@ -169,7 +176,7 @@ export default function AdminWhatsAppPage() {
             </>}
             {info && info.state !== 'OFFLINE' && <div className="wa-controls">
               {confirm ? <>
-                <p>{confirm === 'publish' ? 'Show +' + info.number + ' on the website and accept new chats from visitors?' :
+                <p>{confirm === 'publish' ? 'End private chats and show +' + info.number + ' on the website for the public guide?' :
                   'Remove this linked device? The website link and automated replies will stop.'}</p>
                 <div className="wa-actions">
                   <button disabled={!!busy} type="button" className="wa-btn wa-primary"
@@ -188,9 +195,13 @@ export default function AdminWhatsAppPage() {
             </div>}
           </section>
           <section className="wa-panel">
-            <h2 className="wa-row"><RiShieldCheckLine size={20} /> Chat privacy</h2>
-            <p>WhatsApp encrypts messages to the linked device. The bot reads the text there to select a reply. Use NetBanking for balances, statements and all account changes.</p>
-            <p className="wa-note">Only individual text chats get replies. STOP ends a chat. Replies also stop after 30 minutes of inactivity.</p>
+            <h2 className="wa-row"><RiShieldCheckLine size={20} /> Test a verified chat</h2>
+            <ol className="wa-steps">
+              <li>Use a test account with an active, verified registration. Send the private invitation from its registered number.</li>
+              <li>Reply in the same WhatsApp chat with the full CHAT- code from the registered email. Never send a login or payment OTP.</li>
+              <li>After the welcome message, send 1 for balance, 2 for transactions, MENU for all choices or STOP to sign out.</li>
+            </ol>
+            <p className="wa-note">Access lasts five minutes. The linked WAHA service can read replies. Publishing ends private testing and enables the public guide only.</p>
           </section>
         </div>
         {samples.length > 0 && <Preview samples={samples} />}

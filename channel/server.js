@@ -3,10 +3,19 @@
 const fs = require('node:fs');
 const http = require('node:http');
 const { createChannel, createClient } = require('./whatsapp');
+const { bankClient } = require('./banking');
+const { labels, answer } = require('./bankingMenu');
 const { reply, services } = require('./menu');
 
+// Synthetic values only, even when the preview is opened by an authenticated admin.
+const sample = { name: 'Sam', balance: 200, available: 200, recent: [
+  { date: '2026-01-05', type: 'debit', status: 'success', amount: 25 },
+  { date: '2026-01-01', type: 'credit', status: 'success', amount: 225 },
+], credits: 225, debits: 25, received: 1, spent: 1, rate: 3, limit: 100, pending: 0, open: 0,
+  payees: 2, status: 'issued', type: 'savings', twoFactor: true };
 const preview = ['Menu', ...services.map(s => s[0])].map((label, i) => ({
   label, en: reply(String(i)), hi: reply(String(i), 'hi'),
+  verified: { label: i ? labels[i - 1][0] : 'Welcome', en: answer(i, sample, false, String(i)), hi: answer(i, sample, true, String(i)) },
 }));
 
 async function read(req, limit) {
@@ -53,7 +62,7 @@ if (require.main === module) {
   const { CHANNEL_TOKEN, CHANNEL_HMAC } = process.env;
   if (!CHANNEL_TOKEN || CHANNEL_TOKEN.length < 32 || CHANNEL_TOKEN === CHANNEL_HMAC) throw Error('Invalid channel configuration');
   const channel = createChannel({
-    call: createClient(CHANNEL_TOKEN), secret: CHANNEL_HMAC, database: '/state/relay.sqlite',
+    call: createClient(CHANNEL_TOKEN), bank: bankClient(), secret: CHANNEL_HMAC, database: '/state/relay.sqlite',
   });
   const { receiver, control } = servers(channel);
   const path = '/run/control/channel.sock';

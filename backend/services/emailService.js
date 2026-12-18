@@ -1,17 +1,18 @@
 const nodemailer = require('nodemailer');
 const logger = require('../utils/logger');
 
-let transporter;
+let transporter, privateTransport;
 
-const createTransporter = () => {
-  if (transporter) return transporter;
+const createTransporter = (sensitive = false) => {
+  const cached = sensitive ? privateTransport : transporter;
+  if (cached) return cached;
 
   // Brevo (smtp-relay.brevo.com) uses port 587 + STARTTLS. Generic logic:
   // port 465 → implicit TLS (secure:true); 587/2525 → STARTTLS (secure:false).
   const smtpPort = parseInt(process.env.SMTP_PORT, 10) || 587;
   const isSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
 
-  transporter = nodemailer.createTransport({
+  const transport = nodemailer.createTransport({
     host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
     port: smtpPort,
     secure: isSecure,
@@ -31,10 +32,12 @@ const createTransporter = () => {
     rateDelta: 1000,
     rateLimit: parseInt(process.env.SMTP_RATE_LIMIT, 10) || 10, // ≤10 msgs/sec
     tls: {
-      rejectUnauthorized: false,
+      rejectUnauthorized: sensitive,
     },
   });
-  return transporter;
+  if (sensitive) privateTransport = transport;
+  else transporter = transport;
+  return transport;
 };
 
 // Sleep helper for the retry backoff.
@@ -54,7 +57,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const MAX_EMAIL_ATTEMPTS = 3;
 const EMAIL_RETRY_DELAY_MS = 1000;
 
-const sendEmail = async ({ to, subject, html, text, attachments }) => {
+const sendEmail = async ({ to, subject, html, text, attachments, sensitive = false }) => {
   // IMPORTANT (Brevo): the "From" must be a VERIFIED sender on your domain
   // (e.g. info@alisterbank.online), NOT the SMTP login (…@smtp-brevo.com).
   // Set EMAIL_FROM to a sender you've verified in the Brevo dashboard.
@@ -76,11 +79,15 @@ const sendEmail = async ({ to, subject, html, text, attachments }) => {
   let lastError;
   for (let attempt = 1; attempt <= MAX_EMAIL_ATTEMPTS; attempt += 1) {
     try {
-      const transport = createTransporter();
+      const transport = createTransporter(sensitive);
       const info = await transport.sendMail(mailOptions);
-      logger.info(`Email sent to ${to} (attempt ${attempt}/${MAX_EMAIL_ATTEMPTS}): ${info.messageId}`);
+      if (!sensitive) logger.info(`Email sent to ${to} (attempt ${attempt}/${MAX_EMAIL_ATTEMPTS}): ${info.messageId}`);
       return { success: true, messageId: info.messageId, attempts: attempt };
     } catch (err) {
+      if (sensitive) {
+        logger.warn('Private verification email delivery could not be confirmed.');
+        return { success: false };
+      }
       lastError = err;
       logger.error(`Email attempt ${attempt}/${MAX_EMAIL_ATTEMPTS} to ${to} failed: ${err.message}`);
       console.error(`[EMAIL] Attempt ${attempt}/${MAX_EMAIL_ATTEMPTS} to ${to} (subject: "${subject}") failed:`, err);
@@ -221,6 +228,21 @@ const escapeHtml = (input) => String(input == null ? '' : input)
   .replace(/'/g, '&#39;');
 
 // ─── Individual Email Senders ─────────────────────────────────────────────────
+
+const sendWhatsAppCode = async (email, code, ending) => {
+  if (!/^CHAT-[A-F0-9]{8}$/.test(code) || !/^\d{4}$/.test(ending)) throw Error('Invalid verification message');
+  const subject = 'Confirm your WhatsApp banking request';
+  const instructions = `Only continue if you started a WhatsApp chat from the number ending in ${ending}. This code lets that chat show your first name and, on request, balances, recent activity and account status for five minutes.`;
+  const warning = 'Reply with this CHAT- code only in the private WhatsApp banking conversation you started. The linked WAHA service can read replies. Never send a login or payment OTP, PIN or password. If you did not request this, ignore this message.';
+  const html = baseTemplate(bodyShell(`
+    ${badge('WhatsApp banking')}
+    ${heading('Confirm your private chat')}
+    ${para(instructions)}
+    ${infoBox(`<strong style="font-size:22px;letter-spacing:1px;">${code}</strong><br>Expires in 5 minutes`)}
+    ${para(warning)}`));
+  return sendEmail({ to: email, subject, html, sensitive: true,
+    text: `${instructions}\n\n${code}\nExpires in 5 minutes.\n\n${warning}` });
+};
 
 const sendOTPEmail = async (email, otp, purpose = 'verification') => {
   const html = baseTemplate(bodyShell(`
@@ -799,6 +821,7 @@ module.exports = {
   sendAdminBroadcastEmail,
   sendStatementEmail,
   sendOTPEmail,
+  sendWhatsAppCode,
   sendKYCUnderReviewEmail,
   sendVideoKYCEmail,
   sendAccountApprovedEmail,

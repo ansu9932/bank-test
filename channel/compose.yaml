@@ -10,6 +10,9 @@ services:
       - ./server.js:/app/server.js:ro
       - ./whatsapp.js:/app/whatsapp.js:ro
       - ./menu.js:/app/menu.js:ro
+      - ./banking.js:/app/banking.js:ro
+      - ./bankingMenu.js:/app/bankingMenu.js:ro
+      - ${CHANNEL_BANK_DIR:?private bank socket directory required}:/run/banking:ro
       - ./.state/relay:/state
       - ${CHANNEL_CONTROL_DIR:?private socket directory required}:/run/control
     read_only: true

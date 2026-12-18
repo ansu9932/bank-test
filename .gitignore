@@ -14,5 +14,6 @@ Thumbs.db
 .wrangler/
 
 backend/.channel/
+backend/.channel-test.json
 channel/.secrets/
 channel/.state/
