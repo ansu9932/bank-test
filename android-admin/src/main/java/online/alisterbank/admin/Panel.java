@@ -17,6 +17,7 @@ final class Panel {
     private final AdminActivity activity;
     private final PhoneKeys keys;
     final WebView web;
+    private final AdminUpdater updater;
 
     static boolean admin(String url) {
         if (url == null) return false;
@@ -31,10 +32,11 @@ final class Panel {
     Panel(AdminActivity owner, PhoneKeys keys) {
         activity = owner;
         this.keys = keys;
+        updater = new AdminUpdater(owner);
         web = new WebView(owner);
         web.setBackgroundColor(0xff101116);
         WebSettings settings = web.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " AlisterAdmin/2.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " AlisterAdmin/2.0 AlisterAndroidBuild/" + BuildConfig.VERSION_CODE);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -75,6 +77,7 @@ final class Panel {
 
     private boolean allowed() { return activity.unlocked(this) && admin(web.getUrl()); }
     void destroy() {
+        updater.cancel();
         web.stopLoading();
         web.clearHistory();
         web.destroy();
@@ -121,6 +124,9 @@ final class Panel {
                         catch (Exception e) { reject.run(); }
                     }, reject);
                 }
+                case "installUpdate" -> updater.openInstaller(
+                        request.getInt("build"), request.getString("sha256"),
+                        () -> respond(channel, id, true), reject);
                 case "shareTransaction" -> {
                     String png = request.getString("png");
                     activity.confirm("Share transaction image", proof -> {

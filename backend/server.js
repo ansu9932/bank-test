@@ -650,7 +650,8 @@ async function ensureKycDocumentTypeColumn() {
   const qi = sequelize.getQueryInterface();
   const { DataTypes } = require('sequelize');
   try {
-    await qi.describeTable('kyc_documents');
+    const columns = await qi.describeTable('kyc_documents');
+    if (/^VARCHAR\(40\)$/i.test(columns.document_type?.type)) return;
   } catch {
     return; // table absent; plain sync creates it with the full model ENUM.
   }

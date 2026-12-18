@@ -8,33 +8,12 @@ import {
   RiSearchLine, RiZoomInLine, RiCloseLine,
 } from 'react-icons/ri';
 import api from '../../services/api';
+import KYCDocuments from './KYCDocuments';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 
 // ─── Theme tokens ─────────────────────────────────────────────────────────────
 const NEON = { green: '#10b981', cyan: '#06b6d4', red: '#ef4444', amber: '#f59e0b' };
-
-// Absolute backend origin for static /uploads assets. The frontend is served
-// from a separate static host, so KYC asset links MUST point at the Node
-// backend domain explicitly — a relative path would 404 against the frontend
-// host. Derived from VITE_API_BASE_URL (with the trailing /api stripped) so it
-// always tracks the same backend the API client uses. Falls back to the AWS API.
-// The backend serves these under express.static('/uploads'):
-//   documents → {BACKEND_ORIGIN}/uploads/documents/{filename}
-//   selfies   → {BACKEND_ORIGIN}/uploads/selfies/{filename}
-//   videos    → {BACKEND_ORIGIN}/uploads/kyc-videos/{filename}
-// document_url already carries the correct sub-folder (sliced from file_path).
-const BACKEND_ORIGIN = (import.meta.env.VITE_API_BASE_URL || 'https://api.alisterbank.online/api').replace(/\/api\/?$/, '');
-const IMG_ORIGIN = BACKEND_ORIGIN;
-
-// /uploads is now an AUTHENTICATED route on the backend. <img>/<video> tags
-// cannot send Authorization headers, so the admin token is appended as a
-// query param (the httpOnly cookie also covers same-site loads as a fallback).
-const authedUploadUrl = (docUrl) => {
-  if (!docUrl) return null;
-  const token = localStorage.getItem('adminToken');
-  return `${IMG_ORIGIN}${docUrl}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
-};
 
 // Safe date formatter — never throws on null/invalid timestamps.
 const safeDate = (value, pattern = 'dd MMM yyyy, HH:mm', fallback = 'Recent') => {
@@ -49,12 +28,12 @@ const adminHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('adm
 // Resolve the best snapshot document for a queue entry (shared by the inline
 // viewer and the full-size lightbox). Prefers the Phase-5 video_kyc capture.
 const resolveSnapshot = (documents) => {
-  if (!documents || documents.length === 0) return null;
-  return (
-    documents.find((d) => d.document_type === 'video_kyc') ||
-    documents.find((d) => ['selfie', 'passport', 'aadhaar'].includes(d.document_type)) ||
-    documents[0]
+  const images = (documents || []).filter((doc) =>
+    /^image\/(jpeg|jpg|png|webp)$/.test(doc.mime_type) ||
+    (!doc.mime_type && /\.(jpe?g|png|webp)$/i.test(doc.file_name || doc.document_url || ''))
   );
+  return images.find((doc) => doc.document_type === 'video_kyc') ||
+    images.find((doc) => doc.document_type === 'selfie') || null;
 };
 
 // Quick-filter definitions for the queue.
@@ -81,11 +60,8 @@ const matchesSearch = (user, term) => {
 
 
 // ─── Snapshot viewer (Phase-5 captured ID image) ─────────────────────────────
-function SnapshotViewer({ documents, onExpand }) {
-  // Prefer the cyber video-KYC capture; fall back to any available document.
-  const snapshot = useMemo(() => resolveSnapshot(documents), [documents]);
-
-  if (!snapshot || !snapshot.document_url) {
+function SnapshotViewer({ snapshot, src, onExpand }) {
+  if (!src) {
     return (
       <div className="rounded-2xl border border-white/10 bg-[#0d0d14] aspect-video flex flex-col items-center justify-center text-center p-6">
         <RiImageLine className="text-4xl text-white/20 mb-2" />
@@ -94,8 +70,6 @@ function SnapshotViewer({ documents, onExpand }) {
       </div>
     );
   }
-
-  const src = authedUploadUrl(snapshot.document_url);
 
   return (
     <button
@@ -344,7 +318,27 @@ export default function AdminKYCReviewPage() {
     () => (selected ? resolveSnapshot(selected.documents) : null),
     [selected]
   );
-  const lightboxSrc = selectedSnapshot?.document_url ? authedUploadUrl(selectedSnapshot.document_url) : null;
+  const [snapshotPreview, setSnapshotPreview] = useState(null);
+  const snapshotId = selectedSnapshot?.id;
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (!snapshotId || !selectedId) return;
+    const request = new AbortController();
+    let url;
+    api.get(`/admin/users/${selectedId}/documents/${snapshotId}`, {
+      responseType: 'blob', signal: request.signal,
+    }).then(({ data }) => {
+      if (request.signal.aborted) return;
+      url = URL.createObjectURL(data);
+      setSnapshotPreview({ id: snapshotId, url });
+    }).catch(() => {});
+    return () => {
+      request.abort();
+      if (url) URL.revokeObjectURL(url);
+      setSnapshotPreview(null);
+    };
+  }, [selectedId, snapshotId]);
+  const lightboxSrc = snapshotPreview?.id === snapshotId ? snapshotPreview?.url : null;
 
   return (
     <div className="text-white">
@@ -464,11 +458,12 @@ export default function AdminKYCReviewPage() {
                 className="rounded-3xl border border-white/[0.06] bg-[#111118] p-6"
                 style={{ boxShadow: '0 24px 60px rgba(0,0,0,0.5)' }}
               >
+                <KYCDocuments key={selected.id} userId={selected.id} documents={selected.documents} />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Snapshot */}
                   <div>
                     <p className="text-[11px] uppercase tracking-widest text-white/35 mb-2">Phase 5 · Captured Snapshot</p>
-                    <SnapshotViewer documents={selected.documents} onExpand={() => setLightboxOpen(true)} />
+                    <SnapshotViewer snapshot={selectedSnapshot} src={lightboxSrc} onExpand={() => setLightboxOpen(true)} />
                   </div>
 
                   {/* Profile */}

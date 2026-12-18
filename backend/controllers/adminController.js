@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const { sequelize, User, Account, Transaction, KYCDocument, AdminUser, AuditLog, Notification, SupportTicket, SecureLink, CardRequest, ApprovedCard, OTP, AdminDevice, EmailCampaign, AppSetting } = require('../models');
+const { sequelize, User, Account, Transaction, KYCDocument, KYCDocumentContent, AdminUser, AuditLog, Notification, SupportTicket, SecureLink, CardRequest, ApprovedCard, OTP, AdminDevice, EmailCampaign, AppSetting } = require('../models');
 const { sendSms, getActiveSmsProvider, invalidateSmsProviderCache, SMS_PROVIDERS, SMS_PROVIDER_SETTING_KEY } = require('../services/smsService');
 const { generateAdminToken } = require('../middleware/auth');
 const {
@@ -280,13 +280,11 @@ exports.getUserDocument = async (req, res) => {
     if (!doc) return notFound(res, 'Document not found.');
     if (!doc.file_path) return notFound(res, 'No file is attached to this document.');
 
-    // Resolve the absolute path and CONTAIN it within the uploads directory to
-    // prevent any path-traversal escape.
+    const stored = await KYCDocumentContent.findByPk(docId);
     const uploadsRoot = path.resolve(__dirname, '..', 'uploads');
-    const webRel = toWebPath(doc.file_path) || '';
-    const relInsideUploads = webRel.replace(/^\/?uploads\/?/, '');
+    const relInsideUploads = (toWebPath(doc.file_path) || '').replace(/^\/?uploads\/?/, '');
     const absPath = path.resolve(uploadsRoot, relInsideUploads);
-    if (!absPath.startsWith(uploadsRoot) || !fs.existsSync(absPath)) {
+    if (!stored && (!absPath.startsWith(uploadsRoot + path.sep) || !fs.existsSync(absPath))) {
       return notFound(res, 'Document file is no longer available.');
     }
 
@@ -301,6 +299,12 @@ exports.getUserDocument = async (req, res) => {
       description: `Admin viewed ${doc.document_type} document.`,
     }).catch(() => {});
 
+    res.set('Cache-Control', 'private, no-store');
+    res.set('X-Content-Type-Options', 'nosniff');
+    if (stored) {
+      res.type(doc.mime_type || 'application/octet-stream');
+      return res.send(stored.content);
+    }
     return res.sendFile(absPath);
   } catch (err) {
     logger.error(`getUserDocument error: ${err.message}`);

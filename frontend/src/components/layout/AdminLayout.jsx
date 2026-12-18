@@ -3,6 +3,7 @@ import { isAdminPhone, phoneMessage } from '../../services/adminPhone';
 import React, { useEffect, useRef } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import './adminResponsive.css';
+import AdminUpdate from './AdminUpdate';
 import {
   RiDashboardLine, RiGroupLine, RiExchangeLine,
   RiFileShield2Line, RiCustomerService2Line,
@@ -119,6 +120,7 @@ export default function AdminLayout() {
           <p className="text-white text-sm font-medium truncate">Alister Bank Administration</p>
         </header>
         <main className="admin-content flex-1 min-h-0 min-w-0 overflow-y-auto">
+          <AdminUpdate />
           <Outlet />
         </main>
         <nav className="admin-mobile-nav lg:hidden" aria-label="Admin shortcuts">

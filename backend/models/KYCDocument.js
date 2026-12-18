@@ -11,7 +11,8 @@ const KYCDocument = sequelize.define('KYCDocument', {
       // Nepal / Bhutan / Bangladesh national IDs
       'citizenship_certificate', 'cid', 'national_id', 'tin',
       // Common
-      'passport', 'selfie', 'signature', 'address_proof', 'video_kyc'
+      'passport', 'selfie', 'signature', 'address_proof', 'video_kyc',
+      'business_pan', 'trade_license', 'gst_certificate', 'incorporation_certificate'
     ),
     allowNull: false,
   },

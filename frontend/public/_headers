@@ -12,3 +12,10 @@
 # Long-lived immutable cache for content-hashed build assets.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+/admin/releases/latest.json
+  Cache-Control: no-store
+
+/admin/releases/*.apk
+  Content-Type: application/vnd.android.package-archive
+  Content-Disposition: attachment

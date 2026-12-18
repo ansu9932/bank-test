@@ -24,3 +24,13 @@ The script checks unit tests, lint, alignment and signature. Distribute only `bu
 ## Trust boundaries
 
 The hosted page receives public keys and signatures through an origin-restricted top-frame message listener. Per-use biometric authorization protects the change key. The server verifies the proof against the paired keys, the exact payload, the session and the time. This protocol does not perform remote Android hardware attestation. Protect the approving account and device. A PIN is a local lock and does not authorize enrollment.
+
+## Publish updates
+
+On the signing Mac, commit the release changes, build the signed APK, and run
+`node frontend/scripts/stage-admin-release.mjs --apk android-admin/build/Alister-Admin.apk` from the repo root before deploying the frontend.
+For a web-only release, use `--web-only` to carry forward the published APK.
+Android 1.0 users install 1.1 over the existing app once. Later releases can be
+installed from **Update now**, with Android's install confirmation.
+On iPhone, the button refreshes the hosted admin panel. Native iOS builds still
+use the Mac installer.

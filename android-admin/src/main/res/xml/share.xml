@@ -1,1 +1,4 @@
-<paths><cache-path name="summaries" path="summaries/"/></paths>
+<paths>
+    <cache-path name="summaries" path="summaries/" />
+    <cache-path name="updates" path="updates/" />
+</paths>

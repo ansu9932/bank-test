@@ -15,6 +15,7 @@ const { createAuditLog } = require('../middleware/auditLogger');
 const { success, error, badRequest, notFound, created, linkError } = require('../utils/apiResponse');
 const { scheduleAccountSetup } = require('../jobs/kycWorkflow');
 const logger = require('../utils/logger');
+const { openingFiles, removeOpeningFiles, saveOpeningDocuments } = require('../utils/accountOpeningDocuments');
 const {
   issueRegistrationHandshake, consumeRegistrationHandshake,
 } = require('../utils/registrationHandshake');
@@ -37,6 +38,8 @@ exports.registrationHandshake = async (req, res) => {
 
 // ─── Submit Account Opening Application ───────────────────────────────────────
 exports.openAccount = async (req, res) => {
+  const files = openingFiles(req);
+  let committed = false;
   try {
     // NOTE: The previous ephemeral "registration handshake" nonce + 40-minute
     // expiry was removed. It caused users who spent longer than the window on
@@ -96,75 +99,69 @@ exports.openAccount = async (req, res) => {
       if (!existing) isUnique = true;
     }
 
-    // Create user
-    const user = await User.create({
-      customer_id: customerId,
-      first_name: firstName,
-      last_name: lastName,
-      email,
-      phone,
-      date_of_birth: dateOfBirth,
-      gender,
-      father_name: fatherName,
-      mother_name: motherName,
-      marital_status: maritalStatus || null,
-      nationality: nationality || 'Indian',
-      occupation,
-      // annual_income is DECIMAL — coerce blanks to null so an empty string
-      // doesn't trip a numeric validation error.
-      annual_income: annualIncome === '' || annualIncome === undefined ? null : annualIncome,
-      address_line1: addressLine1,
-      address_line2: addressLine2,
-      city,
-      state,
-      pincode,
-      country: country || 'India',
-      aadhaar_number: aadhaarClean,
-      pan_number: panClean,
-      passport_number: passportNumber || null,
-      // Country-specific national IDs (only the relevant one is sent).
-      citizenship_number: citizenshipNumber || null,
-      cid_number: cidNumber || null,
-      national_id_number: nationalIdNumber || null,
-      tin_number: tinNumber || null,
-      account_type: accountType || 'savings',
-      // Business Elite: the account is opened in the COMPANY's name. Store the
-      // company KYC details and title the account (nickname) with the company
-      // name so statements/dashboard display the business, not the applicant.
-      ...(accountType === 'business_elite' ? {
-        company_name: companyName,
-        business_type: businessType ? String(businessType).toLowerCase() : null,
-        business_pan: businessPan ? String(businessPan).toUpperCase().replace(/[^A-Z0-9]/g, '') : null,
-        gstin: gstin ? String(gstin).toUpperCase() : null,
-        cin: cin ? String(cin).toUpperCase() : null,
-        trade_license_number: tradeLicenseNumber || null,
-        udyam_number: udyamNumber ? String(udyamNumber).toUpperCase() : null,
-        date_of_incorporation: dateOfIncorporation || null,
-        account_nickname: companyName,
-      } : {}),
-      kyc_status: 'pending',
-      account_status: 'pending',
-      email_verified: true, // verified during OTP step
-      referral_code: generateReferralCode(firstName),
-      ip_address: req.ip,
-      device_fingerprint: req.headers['user-agent'],
+    const user = await sequelize.transaction(async (transaction) => {
+      const applicant = await User.create({
+        customer_id: customerId,
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        phone,
+        date_of_birth: dateOfBirth,
+        gender,
+        father_name: fatherName,
+        mother_name: motherName,
+        marital_status: maritalStatus || null,
+        nationality: nationality || 'Indian',
+        occupation,
+        // annual_income is DECIMAL — coerce blanks to null so an empty string
+        // doesn't trip a numeric validation error.
+        annual_income: annualIncome === '' || annualIncome === undefined ? null : annualIncome,
+        address_line1: addressLine1,
+        address_line2: addressLine2,
+        city,
+        state,
+        pincode,
+        country: country || 'India',
+        aadhaar_number: aadhaarClean,
+        pan_number: panClean,
+        passport_number: passportNumber || null,
+        // Country-specific national IDs (only the relevant one is sent).
+        citizenship_number: citizenshipNumber || null,
+        cid_number: cidNumber || null,
+        national_id_number: nationalIdNumber || null,
+        tin_number: tinNumber || null,
+        account_type: accountType || 'savings',
+        // Business Elite: the account is opened in the COMPANY's name. Store the
+        // company KYC details and title the account (nickname) with the company
+        // name so statements/dashboard display the business, not the applicant.
+        ...(accountType === 'business_elite' ? {
+          company_name: companyName,
+          business_type: businessType ? String(businessType).toLowerCase() : null,
+          business_pan: businessPan ? String(businessPan).toUpperCase().replace(/[^A-Z0-9]/g, '') : null,
+          gstin: gstin ? String(gstin).toUpperCase() : null,
+          cin: cin ? String(cin).toUpperCase() : null,
+          trade_license_number: tradeLicenseNumber || null,
+          udyam_number: udyamNumber ? String(udyamNumber).toUpperCase() : null,
+          date_of_incorporation: dateOfIncorporation || null,
+          account_nickname: companyName,
+        } : {}),
+        kyc_status: 'under_review',
+        account_status: 'pending',
+        email_verified: true, // verified during OTP step
+        referral_code: generateReferralCode(firstName),
+        ip_address: req.ip,
+        device_fingerprint: req.headers['user-agent'],
+      }, { transaction });
+      await saveOpeningDocuments(files, applicant.id, transaction);
+      return applicant;
     });
-
-    // ── KYC documents: upload kept, but NOT persisted to the database ──────────
-    // The document upload UI stays exactly as-is and the files are still
-    // received/stored on disk by the upload middleware. However, we intentionally
-    // SKIP writing a KYCDocument row per file: on a slow database those repeated
-    // inserts were causing the account submission to time out / fail. The user
-    // record (created above) is saved as usual, so onboarding completes reliably.
+    committed = true;
 
     // Send review email — fire-and-forget (NON-blocking). Awaiting SMTP here
     // would hold the request (and a DB connection) open under load, hurting
     // concurrency; a mail hiccup must never delay or fail a created account.
     sendKYCUnderReviewEmail(email, firstName, customerId)
       .catch((mailErr) => logger.error(`KYC review email failed for ${email} (non-fatal): ${mailErr.message}`));
-
-    // Update kyc status to under_review
-    await user.update({ kyc_status: 'under_review' });
 
     await createAuditLog({
       userId: user.id,
@@ -181,12 +178,9 @@ exports.openAccount = async (req, res) => {
       message: 'Application submitted successfully. Documents are under review.',
     }, 'Application submitted successfully.');
   } catch (err) {
-    // ── Full error context to the node terminal so the failing column/constraint
-    //    is identifiable on the live (Hostinger) dashboard ──────────────────────
-    logger.error(`Account opening error: ${err.name}: ${err.message}`);
-    if (err.original) logger.error(`Raw DB error: ${err.original.message}`);
-    if (err.parent && err.parent !== err.original) logger.error(`DB parent error: ${err.parent.message}`);
-    if (err.stack) logger.error(err.stack);
+    if (err.code === 'INVALID_OPENING_DOCUMENT') return badRequest(res, err.message);
+    // SQL errors can contain the uploaded bytes. Record only the error type and code.
+    logger.error(`Account opening error: ${err.name} (${err.original?.code || err.code || 'unknown'})`);
 
     // Map known Sequelize failures to a precise 400 instead of a generic 500.
     if (err.name === 'SequelizeUniqueConstraintError') {
@@ -223,6 +217,8 @@ exports.openAccount = async (req, res) => {
     }
 
     return error(res, 'Failed to submit application. Please try again.');
+  } finally {
+    if (!committed) await removeOpeningFiles(files);
   }
 };
 

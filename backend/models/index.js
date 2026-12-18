@@ -5,6 +5,7 @@ const Transaction = require('./Transaction');
 const Beneficiary = require('./Beneficiary');
 const OTP = require('./OTP');
 const KYCDocument = require('./KYCDocument');
+const KYCDocumentContent = require('./KYCDocumentContent');
 const Session = require('./Session');
 const Notification = require('./Notification');
 const AuditLog = require('./AuditLog');
@@ -57,6 +58,7 @@ module.exports = {
   Beneficiary,
   OTP,
   KYCDocument,
+  KYCDocumentContent,
   Session,
   Notification,
   AuditLog,

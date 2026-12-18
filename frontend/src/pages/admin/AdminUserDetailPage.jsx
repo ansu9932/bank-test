@@ -3,28 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { RiArrowLeftLine, RiCheckLine, RiCloseLine, RiLockLine, RiLockUnlockLine, RiAddCircleLine, RiSubtractLine, RiDeleteBin6Line } from 'react-icons/ri';
 import api from '../../services/api';
+import KYCDocuments from './KYCDocuments';
 import toast from 'react-hot-toast';
-
-// Absolute backend origin for static /uploads assets. The frontend is served
-// from a separate static host, so KYC document links MUST point at the Node
-// backend domain explicitly — a relative path would 404 against the frontend
-// host. Derived from VITE_API_BASE_URL (with the trailing /api stripped) so it
-// always tracks the same backend the API client uses. Falls back to the AWS API.
-// The backend serves these under express.static('/uploads'); doc.document_url
-// already carries the correct sub-folder (documents/ selfies/ kyc-videos/),
-// sliced from file_path, so the prefixed link resolves to e.g.:
-//   {BACKEND_ORIGIN}/uploads/documents/{filename}
-const BACKEND_ORIGIN = (import.meta.env.VITE_API_BASE_URL || 'https://api.alisterbank.online/api').replace(/\/api\/?$/, '');
-const IMG_ORIGIN = BACKEND_ORIGIN;
-
-// /uploads is now an AUTHENTICATED route on the backend. Plain links and
-// <img> tags cannot send Authorization headers, so the admin token is appended
-// as a query param (the httpOnly cookie also covers same-site loads).
-const authedUploadUrl = (docUrl) => {
-  if (!docUrl) return null;
-  const token = localStorage.getItem('adminToken');
-  return `${IMG_ORIGIN}${docUrl}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
-};
 
 // Tolerant JSON parse for the account.transfer_methods value (object or string).
 const safeParse = (v) => { try { return JSON.parse(v); } catch { return null; } };
@@ -230,46 +210,7 @@ export default function AdminUserDetailPage() {
             </div>
           )}
 
-          {/* KYC Documents — Aadhaar / PAN / passport viewer (admin-only) */}
-          <div className="glass-card p-5">
-            <p className="text-white font-semibold mb-3">KYC Documents</p>
-            {user.documents?.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {user.documents.map((doc) => {
-                  const hasFile = doc.has_file ?? Boolean(doc.document_url || doc.file_path);
-                  const href = doc.document_url ? authedUploadUrl(doc.document_url) : null;
-                  const badgeClass = doc.status === 'approved' ? 'badge-success'
-                    : doc.status === 'rejected' ? 'badge-danger' : 'badge-warning';
-                  const label = String(doc.document_type || 'document').replace(/_/g, ' ');
-
-                  // Clean fallback element when no asset path is present.
-                  if (!hasFile || !href) {
-                    return (
-                      <div key={doc.id} className="p-3 text-center rounded-xl border border-white/[0.06] opacity-60">
-                        <span className="text-2xl">🚫</span>
-                        <p className="text-dark-200 text-xs mt-1 capitalize">{label}</p>
-                        <span className="text-dark-400 text-[10px] mt-1 block">No file uploaded</span>
-                      </div>
-                    );
-                  }
-                  return (
-                    <a key={doc.id} href={href} target="_blank" rel="noopener noreferrer"
-                      className="glass-card-hover p-3 text-center">
-                      <span className="text-2xl">📄</span>
-                      <p className="text-dark-200 text-xs mt-1 capitalize">{label}</p>
-                      <span className={`badge text-[10px] mt-1 ${badgeClass}`}>{doc.status}</span>
-                      <span className="block text-brand-400 text-[10px] mt-1">View document →</span>
-                    </a>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="text-center py-6">
-                <span className="text-2xl">📂</span>
-                <p className="text-dark-300 text-sm mt-2">No KYC documents uploaded by this user.</p>
-              </div>
-            )}
-          </div>
+          <KYCDocuments userId={id} documents={user.documents} />
 
           {/* Cards (debit card requests) */}
           {(() => {

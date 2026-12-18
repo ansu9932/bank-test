@@ -12,6 +12,7 @@
  */
 const { badRequest } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
+const { openingFiles, removeOpeningFiles } = require('../utils/accountOpeningDocuments');
 
 // Whitelists — must stay in sync with the frontend selects (StepPersonal.jsx)
 // and the values the admin dashboard / KYC workflow understand.
@@ -37,12 +38,13 @@ const UDYAM_RE = /^UDYAM-[A-Z]{2}-[0-9]{2}-[0-9]{7}$/;               // UDYAM-XX
 
 const MAX_FIELD_LEN = 120; // hard ceiling for any free-text field
 
-const validateOpenAccount = (req, res, next) => {
+const validateOpenAccount = async (req, res, next) => {
   try {
     const b = req.body || {};
     const val = (k) => (b[k] === undefined || b[k] === null ? '' : String(b[k]).trim());
 
-    const fail = (msg, field) => {
+    const fail = async (msg, field) => {
+      await removeOpeningFiles(openingFiles(req));
       logger.warn(`openAccount validation rejected [${field}]: ${msg} (ip=${req.ip})`);
       return badRequest(res, msg);
     };
@@ -170,6 +172,7 @@ const validateOpenAccount = (req, res, next) => {
     return next();
   } catch (err) {
     logger.error(`validateOpenAccount error: ${err.message}`);
+    await removeOpeningFiles(openingFiles(req));
     return badRequest(res, 'Submitted application data could not be validated. Please review and try again.');
   }
 };
