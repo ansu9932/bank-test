@@ -4,7 +4,6 @@ import { isAdminPhone, phoneMessage } from '../../services/adminPhone';
 const webBuild = import.meta.env.VITE_ADMIN_WEB_BUILD;
 const androidBuild = Number(navigator.userAgent.match(/\bAlisterAndroidBuild\/(\d+)/)?.[1] || 1);
 const isAndroid = /\bAndroid\b/.test(navigator.userAgent);
-const ackKey = 'alister-admin-web-release';
 
 export default function AdminUpdate() {
   const [release, setRelease] = useState(null);
@@ -40,10 +39,8 @@ export default function AdminUpdate() {
     apk.path === `/admin/releases/Alister-Admin-${apk.build}.apk` && /^[a-f0-9]{64}$/.test(apk.sha256);
   const needsAndroid = isAndroid && validApk;
   const oldPanel = webBuild && webBuild !== release.web;
-  const showNewPanel = Date.now() < Date.parse(release.announceUntil) &&
-    sessionStorage.getItem(ackKey) !== release.web;
   const notice = needsAndroid ? `android-${apk.build}` : release.web;
-  if ((!needsAndroid && !oldPanel && !showNewPanel) || dismissed === notice) return null;
+  if ((!needsAndroid && !oldPanel) || dismissed === notice) return null;
 
   async function update() {
     if (needsAndroid) {
@@ -61,7 +58,6 @@ export default function AdminUpdate() {
       }
       return;
     }
-    sessionStorage.setItem(ackKey, release.web);
     const url = new URL(window.location.href);
     url.searchParams.set('release', release.web);
     window.location.replace(url);

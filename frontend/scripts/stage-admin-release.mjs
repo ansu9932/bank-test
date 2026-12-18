@@ -46,7 +46,4 @@ execFileSync('npm', ['run', 'build:verify'], {
 });
 mkdirSync(releaseDirectory, { recursive: true });
 writeFileSync(releaseDirectory + android.path.split('/').at(-1), apk);
-// Existing phone shells use temporary web storage. Announce a new public panel
-// build for a limited time, with dismissal for the current session.
-const announceUntil = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
-writeFileSync(releaseDirectory + 'latest.json', JSON.stringify({ web, android, announceUntil }, null, 2) + '\n');
+writeFileSync(releaseDirectory + 'latest.json', JSON.stringify({ web, android }, null, 2) + '\n');
