@@ -825,7 +825,7 @@ function ActivationDeadline({ account }) {
             : 'Check your email for your payment link.'}
       </p>
       {end > 0 && !expired && !frozen && (
-        <p className="text-sm font-mono text-amber-200 mt-2" role="timer" aria-label="Time remaining">
+        <p className="activation-countdown mt-2 font-mono text-sm font-semibold tabular-nums text-amber-200" role="timer" aria-label="Time remaining">
           {days}d {String(hours).padStart(2, '0')}h {String(minutes).padStart(2, '0')}m {String(seconds).padStart(2, '0')}s
         </p>
       )}

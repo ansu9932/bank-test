@@ -1044,6 +1044,7 @@ html.theme-light .hover\:text-white\/70:hover { color: rgba(16, 22, 35, 0.75); }
 /* Colored accents darkened for contrast on white */
 html.theme-light .text-emerald-400 { color: #047857; }
 html.theme-light .text-amber-400 { color: #b45309; }
+html.theme-light .activation-countdown { color: #78350f; }
 
 /* ══════════════════════════════════════════════════════════════════════════
    RECHARTS (EMI / SIP calculators, analytics) · light-theme coverage
