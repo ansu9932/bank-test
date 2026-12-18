@@ -25,7 +25,7 @@ import { qrLogin } from '../../store/slices/authSlice';
  */
 const QR_TTL_SECONDS = 60;
 
-export default function QrLoginPanel({ onSuccess }) {
+export default function QrLoginPanel({ onSuccess, destination = '/dashboard' }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
@@ -84,7 +84,7 @@ export default function QrLoginPanel({ onSuccess }) {
               setUi('success');
               toast.success('Welcome back!');
               if (onSuccess) onSuccess();
-              navigate('/dashboard');
+              navigate(destination, { replace: true });
             } else {
               setUi('error');
             }
@@ -104,7 +104,7 @@ export default function QrLoginPanel({ onSuccess }) {
       setUi('error');
       toast.error(err.response?.data?.message || err.message || 'Could not generate a QR code.');
     }
-  }, [dispatch, navigate, onSuccess]);
+  }, [dispatch, navigate, onSuccess, destination]);
 
   // When the countdown hits zero while still waiting for a scan, the code
   // is dead — stop everything and bring the Generate button back.

@@ -1,3 +1,4 @@
+import WhatsAppLink from '../../components/public/WhatsAppLink';
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Phone, Mail, MessageCircle, Building2, MapPin, CheckCircle2 } from 'lucide-react';
@@ -38,6 +39,7 @@ export default function ContactPage() {
         subtitle="A real human, any time of day. Reach us however works best for you."
       />
 
+      <div className="flex justify-center empty:hidden"><WhatsAppLink hero /></div>
       {/* Contact cards */}
       <Section>
         <motion.div variants={staggerContainer(0.1)} initial="hidden" whileInView="show" viewport={inView} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">

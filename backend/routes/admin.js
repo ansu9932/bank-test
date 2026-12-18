@@ -85,6 +85,15 @@ router.post('/email-campaigns', requireRole('super_admin', 'admin'), adminContro
 router.get('/email-campaigns', requireRole('super_admin', 'admin'), adminController.getEmailCampaigns);
 router.post('/send-email', requireRole('super_admin', 'admin'), adminController.sendManualEmail);
 
+// Pairing and publishing go through the existing approved device and native action-signature checks.
+const { adminAction } = require('../controllers/whatsappController');
+const channelAdmin = requireRole('super_admin');
+router.get('/whatsapp', channelAdmin, adminAction('status'));
+router.get('/whatsapp/preview', channelAdmin, adminAction('preview'));
+for (const action of ['pair', 'unlink', 'publish', 'hide']) {
+  router.post('/whatsapp/' + action, channelAdmin, adminAction(action));
+}
+
 // SMS Settings — switch the transactional SMS sender provider (Twilio / Brevo).
 // The selected provider is used for EVERY user SMS from the moment it is saved.
 router.get('/sms-settings', requireRole('super_admin', 'admin'), adminController.getSmsSettings);

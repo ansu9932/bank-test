@@ -10,7 +10,7 @@ import {
   RiLogoutBoxLine, RiBankLine, RiShieldLine,
   RiShieldCheckLine, RiMenuLine, RiCloseLine,
   RiBankCard2Line, RiUserFollowLine, RiShieldKeyholeLine, RiGlobalLine,
-  RiMailSendLine, RiMailLine, RiMessage2Line,
+  RiMailSendLine, RiMailLine, RiMessage2Line, RiWhatsappLine,
 } from 'react-icons/ri';
 
 const navItems = [
@@ -27,6 +27,7 @@ const navItems = [
   { to: '/admin/tickets', icon: RiCustomerService2Line, label: 'Tickets' },
   { to: '/admin/send-email', icon: RiMailSendLine, label: 'Send Email' },
   { to: '/admin/mail-history', icon: RiMailLine, label: 'Mail History' },
+  { to: '/admin/whatsapp', icon: RiWhatsappLine, label: 'WhatsApp Banking' },
   { to: '/admin/sms-settings', icon: RiMessage2Line, label: 'SMS Settings' },
   { to: '/admin/audit', icon: RiFileShield2Line, label: 'Audit Logs' },
 ];

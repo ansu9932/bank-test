@@ -1,3 +1,4 @@
+import WhatsAppLink from './WhatsAppLink';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Phone, Mail, MapPin, MessageCircle } from 'lucide-react';
@@ -75,6 +76,7 @@ export default function Footer() {
           <div>
             <p className="text-white font-semibold text-sm mb-4">Quick Links</p>
             <ul className="space-y-2.5">
+              <li className="empty:hidden"><WhatsAppLink /></li>
               {QUICK.map(([label, to]) => (
                 <li key={label}>
                   <Link to={to} className="inline-block text-sm transition-all duration-200 hover:text-white hover:translate-x-1" style={{ color: 'rgba(255,255,255,0.55)' }}>

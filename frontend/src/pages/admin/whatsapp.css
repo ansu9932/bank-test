@@ -1,0 +1,51 @@
+.wa-admin { max-width: 1184px; margin: 0 auto; color: #f6f8fb; font-size: 14px; line-height: 1.55; }
+.wa-row, .wa-actions, .wa-btn, .wa-tabs { display: flex; align-items: center; gap: 8px; }
+.wa-row { flex-wrap: wrap; justify-content: space-between; }
+.wa-admin .page-title { margin: 0; }
+.wa-columns, .wa-main, .wa-panel, .wa-steps, .wa-label, .wa-controls { display: grid; gap: 16px; align-items: start; min-width: 0; }
+.wa-columns { grid-template-columns: minmax(0, 1.2fr) minmax(316px, 1fr); margin-top: 20px; }
+.wa-panel { padding: 24px; background: #131d2a; border: 1px solid #ffffff1f; border-radius: 16px; }
+.wa-admin h2 { justify-content: flex-start; font-weight: 600; font-size: 17px; }
+.wa-panel p, .wa-steps { color: #cbd5df; }
+.wa-panel .wa-note, .wa-status, .wa-qr figcaption, .wa-stats dt { color: #aebed0; font-size: 13px; }
+.wa-status { display: inline-flex; align-items: center; gap: 8px; }
+.wa-status::before { content: ''; width: 8px; height: 8px; background: currentColor; border-radius: 50%; }
+.wa-ready { color: #78e0b3; }
+.wa-steps { list-style: decimal; padding-left: 20px; gap: 12px; }
+.wa-steps li { padding-left: 4px; }
+.wa-steps li::marker { color: #f4f7fb; font-weight: 600; }
+.wa-actions { flex-wrap: wrap; }
+.wa-btn, .wa-tabs button { border: 1px solid #ffffff30; min-height: 44px; justify-content: center; border-radius: 8px; font-weight: 500; padding: 8px 16px; color: #f8fafc; transition: background-color 150ms; }
+.wa-btn { justify-self: start; }
+.wa-btn:hover, .wa-tabs button:hover { background-color: #ffffff0f; }
+.wa-btn:disabled { opacity: .6; cursor: wait; }
+.wa-btn svg { font-size: 18px; }
+.wa-primary { background: #c8102e; border-color: transparent; }
+.wa-primary:hover { background: #ab1029; }
+.wa-controls { border-top: 1px solid #ffffff1f; padding-top: 16px; }
+.wa-remove, .wa-panel .wa-error { color: #ff9fb0; }
+.wa-remove { border-color: transparent; }
+.wa-qr { text-align: center; }
+.wa-qr img { width: min(100%, 264px); margin: 0 auto 8px; padding: 12px; background: white; border-radius: 12px; image-rendering: pixelated; }
+.wa-wait { padding: 24px; text-align: center; background: #0a111c; border-radius: 8px; }
+.wa-panel .wa-phone { font-size: 24px; font-weight: 500; color: #f6f8fb; }
+.wa-label { gap: 8px; color: #cbd5df; font-size: 13px; }
+.wa-link, .wa-label select { appearance: auto; width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid #ffffff36; background: #0b121c; color: #f8fafc; font-size: 16px; }
+.wa-stats { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.wa-stats dd { font-size: 16px; font-weight: 500; margin-top: 4px; }
+.wa-tabs { gap: 0; border-radius: 8px; background: #0b121c; }
+.wa-tabs button { border-color: transparent; padding: 8px 12px; font-size: 13px; color: #cbd5df; }
+.wa-tabs [aria-pressed="true"] { color: #fff; border-color: #ffffff29; background: #2a394c; }
+.wa-thread { border-radius: 12px; background: #0b121c; display: grid; padding: 16px; gap: 12px; }
+.wa-bubble { padding: 12px 16px; width: fit-content; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.55; }
+.wa-out { justify-self: end; background: #145445; border-radius: 12px 4px 12px 12px; }
+.wa-in { background: #202f41; border-radius: 4px 12px 12px; }
+.wa-admin :is(select,input):focus-visible { outline: 2px solid #ff8497; outline-offset: 2px; }
+@media (max-width: 1100px) { .wa-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .wa-panel { padding: 16px; }
+  .wa-admin .page-title { font-size: 20px; }
+  .wa-btn { padding: 8px 12px; }
+  .wa-thread { padding: 12px; }
+  .wa-bubble { padding: 12px; }
+}

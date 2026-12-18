@@ -12,3 +12,7 @@ backend/uploads/signatures/*
 .DS_Store
 Thumbs.db
 .wrangler/
+
+backend/.channel/
+channel/.secrets/
+channel/.state/

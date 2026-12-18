@@ -1,3 +1,4 @@
+import { WhatsAppProvider } from './WhatsAppLink';
 import React, { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
@@ -21,17 +22,19 @@ function PageFallback() {
 export default function PublicLayout() {
   const location = useLocation();
   return (
-    <div className="al-public-root text-white min-h-screen flex flex-col">
-      <ScrollProgress />
-      <Navbar />
-      <main className="flex-1 pt-[72px]">
-        <Suspense fallback={<PageFallback />}>
-          <AnimatePresence mode="wait">
-            <Outlet key={location.pathname} />
-          </AnimatePresence>
-        </Suspense>
-      </main>
-      <Footer />
-    </div>
+    <WhatsAppProvider>
+      <div className="al-public-root text-white min-h-screen flex flex-col">
+        <ScrollProgress />
+        <Navbar />
+        <main className="flex-1 pt-[72px]">
+          <Suspense fallback={<PageFallback />}>
+            <AnimatePresence mode="wait">
+              <Outlet key={location.pathname} />
+            </AnimatePresence>
+          </Suspense>
+        </main>
+        <Footer />
+      </div>
+    </WhatsAppProvider>
   );
 }

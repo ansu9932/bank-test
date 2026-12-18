@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { dashboardDestination } from '../../services/dashboardDestination';
 import { motion } from 'framer-motion';
 import { useDispatch, useSelector } from 'react-redux';
 import { RiEyeLine, RiEyeOffLine, RiBankLine, RiLockLine, RiUserLine, RiShieldCheckLine, RiRefreshLine, RiFingerprintLine, RiErrorWarningLine, RiQrCodeLine } from 'react-icons/ri';
@@ -48,6 +49,7 @@ const LINK_CLASS = 'text-[#ba1a1a] font-medium hover:underline transition-colors
 export default function LoginPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const destination = dashboardDestination(useLocation().state?.destination);
   const { loading, error } = useSelector(s => s.auth);
   const [form, setForm] = useState({ username: '', password: '' });
   const [showPwd, setShowPwd] = useState(false);
@@ -103,7 +105,7 @@ export default function LoginPage() {
       if (login.fulfilled.match(result)) {
         allowNavigation();
         toast.success('Welcome back!');
-        navigate('/dashboard');
+        navigate(destination, { replace: true });
       } else {
         initHandshake();
         loadCaptcha();
@@ -131,7 +133,7 @@ export default function LoginPage() {
         handshakeStartRef.current = Date.now();
         const url = new URL(window.location.href);
         url.searchParams.set('h', token);
-        window.history.replaceState({}, '', url);
+        window.history.replaceState(window.history.state, '', url);
         return token;
       }
     } catch {
@@ -177,7 +179,7 @@ export default function LoginPage() {
         try {
           const url = new URL(window.location.href);
           url.searchParams.delete('h');
-          window.history.replaceState({}, '', url);
+          window.history.replaceState(window.history.state, '', url);
         } catch { /* ignore */ }
         toast.error('Your secure login session expired. Redirecting to home…');
         window.location.replace('/');
@@ -221,7 +223,7 @@ export default function LoginPage() {
           if (enabled) toast.success('Biometric login enabled');
         }
       }
-      navigate('/dashboard');
+      navigate(destination, { replace: true });
     } else {
       // Handshake + captcha are single-use; on any failure refresh both for the retry.
       initHandshake();
@@ -348,7 +350,7 @@ export default function LoginPage() {
               </div>
 
             {/* QR mode — approve on the phone; no password ever typed here */}
-            {mode === 'qr' && <QrLoginPanel onSuccess={allowNavigation} />}
+            {mode === 'qr' && <QrLoginPanel onSuccess={allowNavigation} destination={destination} />}
 
               <form onSubmit={handleSubmit} className={`space-y-5 ${mode === 'qr' ? 'hidden' : ''}`}>
                 <div>

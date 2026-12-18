@@ -1,5 +1,6 @@
 import React, { useEffect, lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { dashboardDestination } from './services/dashboardDestination';
 import { Toaster } from 'react-hot-toast';
 import { useSelector, useDispatch } from 'react-redux';
 import { getMe } from './store/slices/authSlice';
@@ -79,6 +80,7 @@ const AdminTicketsPage = lazy(() => import('./pages/admin/AdminTicketsPage'));
 const AdminApprovedCardsPage = lazy(() => import('./pages/admin/AdminApprovedCardsPage'));
 const AdminSendEmailPage = lazy(() => import('./pages/admin/AdminSendEmailPage'));
 const AdminMailHistoryPage = lazy(() => import('./pages/admin/AdminMailHistoryPage'));
+const AdminWhatsAppPage = lazy(() => import('./pages/admin/AdminWhatsAppPage'));
 const AdminSmsSettingsPage = lazy(() => import('./pages/admin/AdminSmsSettingsPage'));
 
 // Wraps a lazy page element in a Suspense boundary with the shared loader.
@@ -89,7 +91,8 @@ const withSuspense = (element) => (
 // Guards
 const PrivateRoute = ({ children }) => {
   const { isAuthenticated, user } = useSelector(s => s.auth);
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  const { pathname } = useLocation();
+  if (!isAuthenticated) return <Navigate to="/login" replace state={{ destination: dashboardDestination(pathname) }} />;
   if (user?.account_status === 'pending') return <Navigate to="/account-setup" replace />;
   return children;
 };
@@ -102,7 +105,8 @@ const AdminRoute = ({ children }) => {
 
 const GuestRoute = ({ children }) => {
   const { isAuthenticated } = useSelector(s => s.auth);
-  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
+  const { state } = useLocation();
+  if (isAuthenticated) return <Navigate to={dashboardDestination(state?.destination)} replace />;
   return children;
 };
 
@@ -215,7 +219,7 @@ export default function App() {
           <Route path="send-email" element={withSuspense(<AdminSendEmailPage />)} />
           {/* Mail history — log of every manual email campaign sent from the panel */}
           <Route path="mail-history" element={withSuspense(<AdminMailHistoryPage />)} />
-          {/* SMS settings — switch the transactional SMS sender provider (Twilio/Brevo) */}
+          <Route path="whatsapp" element={withSuspense(<AdminWhatsAppPage />)} />
           <Route path="sms-settings" element={withSuspense(<AdminSmsSettingsPage />)} />
         </Route>
 
