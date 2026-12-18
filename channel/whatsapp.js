@@ -48,6 +48,7 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
     PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS preferences (name TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS conversations (sender TEXT PRIMARY KEY, language TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS invitations (sender TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS receipts (event TEXT PRIMARY KEY, sender TEXT, seen INTEGER);
     CREATE INDEX IF NOT EXISTS receipt_time ON receipts(seen);
     CREATE INDEX IF NOT EXISTS receipt_sender ON receipts(sender,seen);
@@ -69,11 +70,15 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
   prune();
   const cleanup = setInterval(prune, 60_000);
   cleanup.unref();
-  function reset() {
+  function forgetChats() {
     epoch++;
     chats?.clear();
+    db.exec('DELETE FROM conversations; DELETE FROM invitations;');
+  }
+  function reset() {
+    forgetChats();
     pairing = null;
-    db.exec('DELETE FROM preferences; DELETE FROM conversations;');
+    db.exec('DELETE FROM preferences;');
   }
   function invitation(link) {
     return 'Hi ' + hmac(secret, 'invitation:' + link + ':' + get('identity')).slice(0, 16);
@@ -89,9 +94,7 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
       if (!number) return { state: 'IDENTIFYING' };
       const identity = hmac(secret, link + ':' + number);
       if (get('identity') !== identity && link === get('link')) {
-        epoch++;
-        chats?.clear();
-        db.exec('DELETE FROM conversations');
+        forgetChats();
         set('published', '');
         set('identity', identity);
       }
@@ -133,19 +136,15 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
             },
           });
         } else if (current.state === 'STOPPED' || current.state === 'FAILED') {
-          epoch++;
-          chats?.clear();
-          db.exec('DELETE FROM conversations');
+          forgetChats();
           set('published', '');
           await call('/sessions/default/' + (current.state === 'STOPPED' ? 'start' : 'restart'), 'POST', {});
         }
         pairing = { actor, expires: clock() + 120_000 };
       } else if (action === 'publish' || action === 'hide') {
         if (action === 'publish' && (current.state !== 'WORKING' || current.number !== confirmNumber)) return { conflict: true };
-        epoch++;
-        chats?.clear();
+        forgetChats();
         set('published', action === 'publish' ? hmac(secret, get('link') + ':' + current.number) : '');
-        db.exec('DELETE FROM conversations');
       } else return { conflict: true };
       return await status(actor, action === 'pair');
     } finally { changing = false; }
@@ -204,15 +203,15 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
 
   async function respond({ p, event, sender, link, now, revision }) {
     const id = hmac(secret, 'message:' + sender + ':' + p.id);
-    const word = normalize(p.body).replace(/^(hi|hello|menu|start)[!.]+$/, '$1');
+    const word = normalize(p.body).replace(/^(hi|hello|menu|start|stop|ho stop)[!.]+$/, '$1');
     const privateStart = word === normalize(invitation(link));
     const existing = db.prepare('SELECT language FROM conversations WHERE sender=? AND expires>?').get(sender, now);
     if (!existing && !privateStart && !((get('published') || chats) && startWords.includes(word))) return 204;
     if (db.prepare('SELECT 1 FROM receipts WHERE event=?').get(id)) return 204;
-    const stopping = stopWords.includes(word);
+    const stopping = stopWords.includes(word) || word === 'ho stop';
     if (stopping) {
       db.prepare('DELETE FROM conversations WHERE sender=?').run(sender);
-      chats?.stop(sender);
+      await chats?.stop(sender);
     }
     if (atLimit(sender, now)) return 204;
 
@@ -223,16 +222,23 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
         (numberOf(event.me) && numberOf(event.me) !== live.number) ||
         (live.number + '@c.us') === p.from) return 204;
     if (!live.published && !privateStart && !existing) {
-      // A time-limited test sender may start with HI. It still needs the original email.
-      if (!chats || !(await chats.admitted(p.from, live.number)) || changing || revision !== epoch) return 204;
+      // HI can request a fresh challenge after STOP or a long absence. An invitation
+      // grants no account access. Temporary test aliases must still pass admission.
+      const invited = word === 'hi' && db.prepare('SELECT 1 FROM invitations WHERE sender=?').get(sender);
+      if (!chats || (!invited && !(await chats.admitted(p.from, live.number))) || changing || revision !== epoch) return 204;
     }
     // Reserve first. An ambiguous send timeout must never result in a duplicate WhatsApp message.
     if (!db.prepare('INSERT OR IGNORE INTO receipts VALUES (?,?,?)').run(id, sender, now).changes) return 204;
     const language = word === 'english' ? 'en' : /[\u0900-\u097f]|^hindi$/.test(word) ? 'hi' : existing?.language || 'en';
     if (!stopping) db.prepare('INSERT OR REPLACE INTO conversations VALUES (?,?,?)').run(sender, language, now + 30 * 60_000);
     let answer;
-    if (stopping) answer = language === 'hi' ? 'बातचीत बंद कर दी गई है।' : 'Chat ended. No further replies until you start again.';
-    else if (chats && !live.published) {
+    if (stopping) {
+      answer = language === 'hi' ? 'बातचीत बंद कर दी गई है।' : 'Chat ended. No further replies until you start again.';
+      if (chats && !live.published) answer += language === 'hi'
+        ? ' पंजीकृत ईमेल पर नया CHAT- कोड पाने के लिए HI भेजें।'
+        : ' Send HI for a new CHAT- code at your registered email.';
+    } else if (chats && !live.published) {
+      if (privateStart) db.prepare('INSERT OR IGNORE INTO invitations VALUES (?)').run(sender);
       const context = { from: p.from, sender, word: privateStart ? 'hi' : word, language, number: live.number, revision };
       try { answer = await chats.respond(context); }
       catch {

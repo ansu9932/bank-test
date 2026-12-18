@@ -232,16 +232,18 @@ const escapeHtml = (input) => String(input == null ? '' : input)
 const sendWhatsAppCode = async (email, code, ending) => {
   if (!/^CHAT-[A-F0-9]{8}$/.test(code) || !/^\d{4}$/.test(ending)) throw Error('Invalid verification message');
   const subject = 'Confirm your WhatsApp banking request';
-  const instructions = `Only continue if you started a WhatsApp chat from the number ending in ${ending}. This code lets that chat show your first name and, on request, balances, recent activity and account status for five minutes.`;
+  const instructions = `Only continue if you started a WhatsApp chat from the number ending in ${ending}. This code lets that chat show your first name and, on request, balances, recent activity and account status.`;
+  const session = 'You’ll be signed out after 20 minutes of inactivity. Send STOP to sign out immediately. To start again, send HI and use the new CHAT- code sent to this email.';
   const warning = 'Reply with this CHAT- code only in the private WhatsApp banking conversation you started. The linked WAHA service can read replies. Never send a login or payment OTP, PIN or password. If you did not request this, ignore this message.';
   const html = baseTemplate(bodyShell(`
     ${badge('WhatsApp banking')}
     ${heading('Confirm your private chat')}
     ${para(instructions)}
     ${infoBox(`<strong style="font-size:22px;letter-spacing:1px;">${code}</strong><br>Expires in 5 minutes`)}
+    ${para(session)}
     ${para(warning)}`));
   return sendEmail({ to: email, subject, html, sensitive: true,
-    text: `${instructions}\n\n${code}\nExpires in 5 minutes.\n\n${warning}` });
+    text: `${instructions}\n\n${code}\nExpires in 5 minutes.\n\n${session}\n\n${warning}` });
 };
 
 const sendOTPEmail = async (email, otp, purpose = 'verification') => {

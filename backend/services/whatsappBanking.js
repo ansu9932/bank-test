@@ -9,7 +9,8 @@ const { pairing } = require('./whatsappPilot');
 const { sendWhatsAppCode } = require('./emailService');
 const { COOLDOWN_MS, HOURLY_MAX, DAILY_MAX } = require('../utils/otpGuard');
 
-const lifetime = 5 * 60_000;
+const codeLifetime = 5 * 60_000;
+const idleTimeout = 20 * 60_000;
 const key = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const ended = { state: 'ended' };
 
@@ -25,7 +26,7 @@ function createBanking({ clock = Date.now, lookup = accounts.lookup, details = a
   function prune() {
     const now = clock();
     for (const [handle, entry] of sessions) if (entry.expires <= now) close(handle);
-    for (const [id, times] of sent) {
+    for (const [id, { times }] of sent) {
       while (times.length && times[0] <= now - 86400000) times.shift();
       if (!times.length) sent.delete(id);
     }
@@ -34,15 +35,17 @@ function createBanking({ clock = Date.now, lookup = accounts.lookup, details = a
   async function begin(handle, phone, sender, number) {
     prune();
     if (sessions.has(handle) || sessions.size >= 500 || sent.size >= 4000) return ended;
-    const now = clock(), times = sent.get(sender) || [];
-    if (times.at(-1) > now - COOLDOWN_MS || times.filter(t => t > now - 3600000).length >= HOURLY_MAX ||
+    const now = clock(), { times = [], consumed = false } = sent.get(sender) || {};
+    // A verified customer can sign out and immediately start again. Pending or
+    // abandoned challenges still have a resend cooldown. All sends count toward the caps.
+    if ((!consumed && times.at(-1) > now - COOLDOWN_MS) || times.filter(t => t > now - 3600000).length >= HOURLY_MAX ||
         times.length >= DAILY_MAX) return { state: 'wait' };
     // Reserve first to serialize aliases for the same number. Unknown senders receive
     // the same prompt, timing and limits. Only a valid account gets mail.
     times.push(now);
-    sent.set(sender, times);
+    sent.set(sender, { times, consumed: false });
     for (const [old, session] of sessions) if (session.sender === sender) close(old);
-    const entry = { sender, phase: 'pending', attempts: 0, expires: now + lifetime };
+    const entry = { sender, phase: 'pending', attempts: 0, expires: now + codeLifetime };
     sessions.set(handle, entry);
     // Never accept bare digits or send a bank login/transfer code through WAHA.
     const code = 'CHAT-' + crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -68,7 +71,8 @@ function createBanking({ clock = Date.now, lookup = accounts.lookup, details = a
     const sender = digest('phone', phone, number);
     if (op === 'begin') return begin(handle, phone, sender, number);
     const entry = sessions.get(handle);
-    if (!entry || entry.sender !== sender || entry.expires <= clock()) return ended;
+    if (!entry || entry.sender !== sender) return ended;
+    if (entry.expires <= clock()) { close(handle); return ended; }
     const greeting = op === 'verify';
     if (greeting) {
       if (entry.phase !== 'pending' || typeof code !== 'string' || !/^CHAT-[A-F0-9]{8}$/.test(code)) return ended;
@@ -83,13 +87,19 @@ function createBanking({ clock = Date.now, lookup = accounts.lookup, details = a
       entry.phase = 'checking';
     } else if (op !== 'read' || entry.phase !== 'active' || !Number.isInteger(option) || option < 0 || option > 15) return ended;
     const customer = await lookup(phone, clock(), number);
-    if (!customer || subject(customer) !== entry.binding) { close(handle); return ended; }
+    if (sessions.get(handle) !== entry) return ended;
+    if (!customer || subject(customer) !== entry.binding || entry.expires <= clock()) { close(handle); return ended; }
     const data = await details(customer, greeting ? 0 : option, clock());
-    if (sessions.get(handle) !== entry || entry.expires <= clock()) return ended;
+    if (sessions.get(handle) !== entry) return ended;
+    const now = clock();
+    if (entry.expires <= now) { close(handle); return ended; }
     if (greeting) {
       entry.phase = 'active';
-      entry.expires = clock() + lifetime;
+      sent.get(sender).consumed = true;
     }
+    // Only a successful verification or a validated, customer-initiated menu
+    // request renews access. Cleanup, malformed messages and retries cannot.
+    entry.expires = now + idleTimeout;
     return { state: 'active', expires: entry.expires, data };
   }
   return { command, prune };

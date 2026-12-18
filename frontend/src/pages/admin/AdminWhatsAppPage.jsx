@@ -201,7 +201,8 @@ export default function AdminWhatsAppPage() {
               <li>Reply in the same WhatsApp chat with the full CHAT- code from the registered email. Never send a login or payment OTP.</li>
               <li>After the welcome message, send 1 for balance, 2 for transactions, MENU for all choices or STOP to sign out.</li>
             </ol>
-            <p className="wa-note">Access lasts five minutes. The linked WAHA service can read replies. Publishing ends private testing and enables the public guide only.</p>
+            <p className="wa-note">Email codes expire in 5 minutes. After 20 minutes of inactivity or STOP, send HI and verify with a new email code.</p>
+            <p className="wa-note">The linked WAHA service can read replies. Publishing ends private testing and enables the public guide only.</p>
           </section>
         </div>
         {samples.length > 0 && <Preview samples={samples} />}

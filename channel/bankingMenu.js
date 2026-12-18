@@ -33,7 +33,8 @@ function choice(word) {
 function welcome(name, hi) {
   return [
     '*' + (hi ? 'स्वागत है' : 'Welcome') + (name ? ', ' + name : '') + '!*',
-    hi ? '5 मिनट तक जानकारी देख सकते हैं। एक नंबर भेजें।' : 'Your chat is verified for 5 minutes. Reply with a number.',
+    hi ? 'एक नंबर भेजें। 20 मिनट तक कोई विकल्प न चुनने पर आपका सत्र समाप्त हो जाएगा।' :
+      'Reply with a number. You’ll be signed out after 20 minutes of inactivity.',
     '', ...labels.map((pair, i) => (i + 1) + '. ' + pair[hi ? 1 : 0]),
     '', hi ? 'लॉगिन या भुगतान ओटीपी, पिन या दस्तावेज़ न भेजें।' : 'Never send login or payment OTPs, PINs or documents.',
     hi ? 'ENGLISH · MENU · बंद करने के लिए STOP' : 'HINDI · MENU · STOP to sign out',
@@ -43,8 +44,8 @@ function instructions(hi) {
   return [hi ? '*चैट की पुष्टि करें*' : '*Verify this chat*',
     hi ? 'अगर यह नंबर किसी एक सक्रिय खाते से जुड़ा है, तो पंजीकृत ईमेल पर भेजा गया CHAT- कोड 5 मिनट के अंदर इसी चैट में भेजें।' :
       'If this number matches one active account, check your registered email. Reply here within 5 minutes with the full code starting with CHAT-.',
-    '', hi ? 'पुष्टि के बाद इस चैट में नाम और अनुरोध पर बैलेंस व हाल के लेनदेन 5 मिनट तक देख सकते हैं।' :
-      'This lets you see your name and request balances and recent activity here for 5 minutes.',
+    '', hi ? 'पुष्टि के बाद आप अपना नाम, बैलेंस और हाल के लेनदेन देख सकते हैं। 20 मिनट की निष्क्रियता या STOP के बाद नए कोड के लिए HI भेजें।' :
+      'Verification lets you view your name, balances and recent activity. After 20 minutes of inactivity or STOP, send HI for a new email code.',
     '', hi ? 'लॉगिन या भुगतान ओटीपी, पिन या पासवर्ड कभी न भेजें।' :
       'Never send a login or payment OTP, PIN or password.',
     hi ? '60 सेकंड बाद RESEND · 9 सहायता · ENGLISH · STOP' : 'RESEND after 60 seconds · 9 for help · HINDI · STOP'].join('\n');

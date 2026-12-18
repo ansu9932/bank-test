@@ -40,7 +40,7 @@ test('registration matching distinguishes national and international numbers, ne
   }), customerPhone);
 });
 
-test('one successful redemption, no OTP replay, no cross-account reads, fixed expiry and revocation on contact changes', async () => {
+test('one successful redemption, no OTP replay, no cross-account reads, rolling expiry and revocation on contact changes', async () => {
   const f = fixture();
   const req = { handle: handle(), phone: customerPhone };
   const start = await f.command({ ...req, op: 'begin' });
@@ -64,8 +64,10 @@ test('one successful redemption, no OTP replay, no cross-account reads, fixed ex
   assert.equal((await read({ phone: otherPhone })).state, 'ended');
   assert.equal((await read({ handle: handle() })).state, 'ended');
   assert.equal((await read({ option: '1' })).state, 'ended');
-  f.advance(299999);
+  f.advance(20 * 60000 - 1);
   assert.equal((await read()).state, 'active');
+  f.advance(20 * 60000 - 1);
+  assert.equal((await read({ option: 99 })).state, 'ended');
   f.advance(1);
   assert.equal((await read()).state, 'ended');
   req.handle = handle();
@@ -75,6 +77,32 @@ test('one successful redemption, no OTP replay, no cross-account reads, fixed ex
   assert.equal((await read()).state, 'ended');
   f.setCustomer({ user, account });
   assert.equal((await read()).state, 'ended');
+});
+
+test('an unfinished read cannot renew a stopped or expired session', async () => {
+  for (const cause of ['stop', 'expiry']) {
+    let now = Date.now(), code, release, pending;
+    const started = new Promise(resolve => { pending = resolve; });
+    const bank = createBanking({
+      clock: () => now, lookup: async () => ({ user, account }),
+      mail: async (_, value) => { code = value; return { success: true }; },
+      details: async (_, option) => {
+        if (option === 0) return { name: user.first_name };
+        pending();
+        return new Promise(resolve => { release = resolve; });
+      },
+    });
+    const req = { handle: handle(), phone: customerPhone, number: linked };
+    await bank.command({ ...req, op: 'begin' });
+    await bank.command({ ...req, op: 'verify', code });
+    const response = bank.command({ ...req, op: 'read', option: 1 });
+    await started;
+    if (cause === 'stop') await bank.command({ ...req, op: 'stop' });
+    else now += 20 * 60_000;
+    release({ balance: 500 });
+    assert.deepEqual(await response, { state: 'ended' });
+    assert.equal((await bank.command({ ...req, op: 'read', option: 0 })).state, 'ended');
+  }
 });
 
 test('unknown senders have identical prompts, failed delivery, reissue, expiry and limits fail closed', async () => {
@@ -126,7 +154,7 @@ test('time-limited test sender is bound to the linked number and original contac
   assert.ok([user.phone, user.email, otherPhone].every(value => !JSON.stringify(config).includes(value)));
 });
 
-test('private signed invitation → email → welcome to original chat → balance, language, STOP and publish reset', async t => {
+async function chatFixture(t) {
   const secret = handle(), actor = handle(), sent = [], mail = [];
   let session, seq = 0, now = Date.now(), registered = true;
   const clock = () => now;
@@ -148,6 +176,80 @@ test('private signed invitation → email → welcome to original chat → balan
     await channel.handle(raw, { 'x-webhook-hmac-algorithm': 'sha512', 'x-webhook-hmac': crypto.createHmac('sha512', secret).update(raw).digest('hex') });
     return sent.at(-1)?.text;
   }
+  return { send, channel, actor, invitation, sent, mail, from,
+    advance: ms => { now += ms; }, register: value => { registered = value; } };
+}
+
+test('idle access expires exactly 20 minutes after the last successful request and HI starts fresh', async t => {
+  const { send, invitation, mail, advance } = await chatFixture(t);
+  const prompt = await send(invitation);
+  assert.match(prompt, /within 5 minutes/);
+  assert.match(await send(mail[0]), /20 minutes of inactivity/);
+  advance(19 * 60000);
+  assert.match(await send('1'), /1,212/);
+  advance(19 * 60000);
+  assert.match(await send('MENU'), /Welcome, Asha/);
+  assert.equal(mail.length, 1);
+  advance(20 * 60000 - 1);
+  assert.doesNotMatch(await send('unknown'), /Asha|1,212/);
+  advance(1);
+  assert.match(await send('balance'), /session has ended/);
+  assert.equal(mail.length, 1);
+  assert.equal(await send('Hi'), prompt);
+  assert.equal(mail.length, 2);
+  assert.equal(await send('balance'), prompt);
+  assert.match(await send(mail[0]), /did not match/);
+  assert.match(await send(mail[1]), /Welcome, Asha/);
+  advance(35 * 60000);
+  assert.equal(await send('HI'), prompt);
+  assert.equal(mail.length, 3);
+  assert.equal(await send('1'), prompt);
+});
+
+test('STOP immediately invalidates access and pending codes, including a quick restart and HO STOP', async t => {
+  const { send, invitation, mail, sent, advance } = await chatFixture(t);
+  const prompt = await send(invitation);
+  await send(mail[0]);
+  assert.match(await send('Stop!'), /Chat ended.*HI/);
+  const afterStop = sent.length;
+  await send('1');
+  await send(mail[0]);
+  assert.equal(sent.length, afterStop);
+  assert.equal(await send('Hi'), prompt);
+  assert.equal(mail.length, 2);
+  assert.match(await send(mail[0]), /did not match/);
+  assert.match(await send(mail[1]), /Welcome/);
+  assert.match(await send('HO stop'), /Chat ended/);
+  assert.equal(await send('Hi'), prompt);
+  assert.equal(mail.length, 3);
+  await send('STOP');
+  advance(61000);
+  await send('HI');
+  assert.equal(mail.length, 4);
+  assert.match(await send(mail[2]), /did not match/);
+  assert.match(await send(mail[3]), /Welcome/);
+});
+
+test('private pilot ignores unsolicited HI and gives unknown invitees no email or details', async t => {
+  const { send, sent, mail, invitation, channel, actor } = await chatFixture(t);
+  const unknown = otherPhone + '@c.us';
+  assert.equal(await send('Hi', unknown), undefined);
+  const prompt = await send(invitation, unknown);
+  assert.equal(await send('1', unknown), prompt);
+  assert.equal(mail.length, 0);
+  assert.equal(await send(invitation), prompt);
+  assert.equal(mail.length, 1);
+  assert.match(await send(mail[0], unknown), /did not match/);
+  assert.doesNotMatch(JSON.stringify(sent), /Asha|1,212|example.invalid/);
+  await channel.change('publish', actor, linked);
+  await channel.change('hide', actor);
+  const count = sent.length;
+  await send('hi');
+  assert.equal(sent.length, count);
+});
+
+test('private signed invitation → email → welcome to original chat → balance, language, STOP and publish reset', async t => {
+  const { send, sent, channel, actor, invitation, from, mail, advance, register } = await chatFixture(t);
   await send('hi');
   assert.equal(sent.length, 0);
   const prompt = await send(invitation);
@@ -170,16 +272,16 @@ test('private signed invitation → email → welcome to original chat → balan
   const count = sent.length;
   await send('balance');
   assert.equal(sent.length, count);
-  now += 62000;
+  advance(62000);
   await send(invitation);
   await send('STOP');
   assert.match(await send(mail.at(-1)), /Chat ended/);
-  now += 62000;
+  advance(62000);
   await send(invitation);
-  registered = false;
+  register(false);
   assert.doesNotMatch(await send(mail.at(-1)), /Welcome/);
-  registered = true;
-  now += 62000;
+  register(true);
+  advance(62000);
   await send(invitation);
   await channel.change('publish', actor, linked);
   assert.doesNotMatch(await send(mail.at(-1)), /Welcome/);

@@ -42,7 +42,7 @@ function privateChats({ bank, call, clock }) {
     const chat = chats.get(sender);
     if (chat) {
       chats.delete(sender);
-      bank({ op: 'stop', handle: chat.handle }).catch(() => {});
+      return bank({ op: 'stop', handle: chat.handle }).catch(() => {});
     }
   }
   function clear() { for (const sender of chats.keys()) stop(sender); }
@@ -57,7 +57,8 @@ function privateChats({ bank, call, clock }) {
     const hi = language === 'hi';
     const t = (en, hindi) => hi ? hindi : en;
     const option = choice(word);
-    const retry = t('Send HI to verify again. Send 9 for help.', 'फिर पुष्टि करने के लिए HI भेजें। सहायता के लिए 9 भेजें।');
+    const retry = t('Your session has ended. Send HI for a new CHAT- code at your registered email. Send 9 for help.',
+      'आपका सत्र समाप्त हो गया है। पंजीकृत ईमेल पर नया CHAT- कोड पाने के लिए HI भेजें। सहायता के लिए 9 भेजें।');
     let chat = chats.get(sender);
     if (chat && !valid(chat)) { stop(sender); chat = null; }
     const code = /^chat-[a-f0-9]{8}$/.test(word) ? word.toUpperCase() : null;
@@ -85,8 +86,8 @@ function privateChats({ bank, call, clock }) {
       const handle = crypto.randomBytes(32).toString('hex');
       const started = clock();
       const result = await bank({ op: 'begin', handle, phone, number });
-      if (result.state === 'wait') return t('Code limit reached. Wait before sending RESEND, or send 9 for help.',
-        'कोड की सीमा पूरी हुई। कुछ देर बाद RESEND या सहायता के लिए 9 भेजें।');
+      if (result.state === 'wait') return t('Code limit reached. Try HI again later, or send 9 for help.',
+        'कोड की सीमा पूरी हुई। कुछ देर बाद HI या सहायता के लिए 9 भेजें।');
       if (result.state !== 'pending') return retry;
       chats.set(sender, { sender, handle, started, until: result.expires });
       return instructions(hi);
@@ -94,6 +95,7 @@ function privateChats({ bank, call, clock }) {
     if (option < 0) return answer(-1, {}, hi);
     const result = await bank({ op: 'read', handle: chat.handle, phone, number, option });
     if (result.state !== 'active' || !valid(chat)) { stop(sender); return retry; }
+    chat.until = result.expires;
     return answer(option, result.data, hi, word);
   }
   const active = sender => chats.get(sender)?.active === true && valid(chats.get(sender));
