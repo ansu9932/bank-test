@@ -34,11 +34,18 @@ function requestChannel(payload) {
 // Never expose the relay, test invitation, contact name, session config or QR on the public route.
 let inFlight;
 exports.publicLink = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  let number = null;
   try {
     inFlight ||= requestChannel({ action: 'public' }).finally(() => { inFlight = null; });
-    const { number } = await inFlight;
-    return success(res, { number: isNumber(number) ? number : null });
-  } catch { return success(res, { number: null }); }
+    const current = await inFlight;
+    if (isNumber(current.number)) number = current.number;
+  } catch { /* A disconnected service has no public link. */ }
+  // Resolve at click time, even for a copied link or a page left open during a switch.
+  if (req.query.start === '1') {
+    return res.redirect(302, number ? 'https://wa.me/' + number + '?text=Hi%20Alister' : 'https://alisterbank.online/contact');
+  }
+  return success(res, { number });
 };
 
 exports.adminAction = action => async (req, res) => {

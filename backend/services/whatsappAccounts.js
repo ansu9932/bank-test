@@ -39,7 +39,7 @@ async function lookup(phone, now, number) {
   });
   if (candidates.length === 10) return null;
   const matching = candidates.filter(u => matches(u, phone));
-  const test = pairing(phone, number, now);
+  const test = number && pairing(phone, number, now);
   let user;
   if (test) {
     if (matching.some(candidate => candidate.id !== test.id)) return null;

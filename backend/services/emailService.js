@@ -233,7 +233,7 @@ const sendWhatsAppCode = async (email, code, ending) => {
   if (!/^CHAT-[A-F0-9]{8}$/.test(code) || !/^\d{4}$/.test(ending)) throw Error('Invalid verification message');
   const subject = 'Confirm your WhatsApp banking request';
   const instructions = `Only continue if you started a WhatsApp chat from the number ending in ${ending}. This code lets that chat show your first name and, on request, balances, recent activity and account status.`;
-  const session = 'You’ll be signed out after 20 minutes of inactivity. Send STOP to sign out immediately. To start again, send HI and use the new CHAT- code sent to this email.';
+  const session = 'You’ll be signed out after 20 minutes of inactivity. Send STOP to sign out immediately. To start again, send HI, enter your registered email in the chat and use the new CHAT- code sent to this address.';
   const warning = 'Reply with this CHAT- code only in the private WhatsApp banking conversation you started. The linked WAHA service can read replies. Never send a login or payment OTP, PIN or password. If you did not request this, ignore this message.';
   const html = baseTemplate(bodyShell(`
     ${badge('WhatsApp banking')}

@@ -1,23 +1,28 @@
-# WhatsApp banking pilot
+# WhatsApp banking
 
-A single dedicated WhatsApp test number can be linked from **Admin → WhatsApp Banking**.
-Do not link a personal account. WAHA is an unofficial linked-device client. WhatsApp can restrict the account. Pairing grants access to incoming messages, including messages the reply service ignores. Keep any real customer rollout subject to an approved WhatsApp Business integration, account ownership checks and a privacy review.
+Use a dedicated number in **Admin → WhatsApp Banking**. The linked service can read incoming messages, typed email addresses, chat codes and outbound replies. WAHA is an unofficial linked-device client. WhatsApp can restrict the account.
 
-## Run a private test
+## Connect, test and publish
 
-1. Sign in as a super-admin from an approved device. Select **Show pairing QR**. On the test phone open WhatsApp → Linked devices → Link a device and scan the code on the other screen. Never send a screenshot of the code to anyone.
-2. Check the number and **Private test** label. Select **Copy test link** and open it on a second WhatsApp account. Send the prefilled invitation. Plain greetings from other chats receive no reply during private testing.
-3. The sender must match a single active USD account with completed setup, approved KYC and a verified email. Reply in the same chat with the complete single-use `CHAT-` code emailed to that account. Never send login, payment or recovery codes. After the welcome, try 1, 2, 3, HINDI, 4, ENGLISH, MENU and STOP. The admin preview uses synthetic values and sends nothing.
-4. Keep the channel private for testing. **Publish on website** asks for confirmation and makes the connected number visible in the homepage hero, Contact and public footer. Opening the link prepares a greeting. The visitor must tap Send. **Return to private test** removes public discovery and resets active chats. An open website refreshes the link within a minute or on return to the tab.
-5. **Disconnect** signs the device out and removes this session. Check Linked devices on the phone. If the server is unreachable, unlink directly on the phone. Restart pairing for a new invitation.
+1. From an approved super-admin browser select **Show pairing QR**. On the phone open **WhatsApp → Linked devices → Link a device** and scan the QR on the other screen. Keep the QR private.
+2. Check the number and **Private test** label. Open **Copy test link** on a second WhatsApp account and send the invitation. In private mode strangers get no reply. The preview uses sample values and sends nothing.
+3. Select **Publish on website** and confirm the number. Customers can now send HI from their registered numbers. The homepage, Contact, footer and copied public chat link use the same live destination. A tap opens WhatsApp with a greeting ready to send. A hidden or disconnected number has no public chat destination.
+4. To switch numbers, **Disconnect**, pair the new phone, check the number and **Publish on website**. No forwarding or code changes are required. A new pairing starts private. Previous sessions, pending codes and invitations are invalidated. If the server is unreachable, unlink directly on the phone. Messages already delivered can remain in WhatsApp.
+5. **Return to private test** hides the public link and ends current sessions. An open website refreshes link visibility within a minute or when the visitor returns to the tab. The link itself resolves the currently published destination on each click.
 
-Only the private pilot has read access. Publication clears active sessions and enables only the public guide. Private customers can see their first name, balance, last five transactions, a 30-day summary, card and cheque book request status, transfer limits, KYC, interest rate, open ticket count, two-factor status, payee count, account type and spending. EMI and SIP estimates use hypothetical USD amounts. The service does not disclose account or card numbers, counterparty details, ID documents or ticket contents. Transfers, card changes, full statement downloads and other actions keep their existing NetBanking controls.
+## Verify in chat
 
-Each email code expires after five minutes. Five incorrect attempts invalidate it. RESEND replaces a pending code after a minute. A successful verification or menu request starts a fresh 20-minute inactivity window. STOP ends access immediately and cancels pending codes. Send HI to request a new code after signing out or timing out. Hourly and daily limits still apply. The API rechecks the original contact, active status and linked phone on every read. Restarting the API or relay requires fresh verification. Messages already sent can remain in WhatsApp.
+- The sender must match exactly one active USD account with completed setup, approved KYC and verified email. A published greeting with no eligible match gets a generic no-linked-account reply and no banking menu. Only signed individual sender identities are used for lookup.
+- Enter the registered email in the same chat. Five incorrect matches within 15 minutes pause new attempts until the window ends. Only a match triggers a code, sent to the address stored on the account. The address is never echoed.
+- Reply with the complete single-use `CHAT-` code from that email within five minutes. Never send login, payment or recovery codes. Five incorrect attempts invalidate the challenge. RESEND replaces a pending code after a minute. Mail limits apply across linked numbers.
+- After the welcome, try 1, 2, 3, HINDI, 4, ENGLISH, MENU and STOP. A verified menu request starts a fresh 20-minute inactivity window. STOP immediately ends access and cancels pending verification. Send HI and verify again after logout or expiry. The API rechecks the account and original contact on every read. Restarting the API or relay also requires fresh verification.
 
-An invitation is separate from a banking session. The relay remembers a keyed hash for senders who presented the private invitation so HI still works when the 30-minute language preference has expired. Disconnecting, changing the linked identity or switching publication mode clears these hashes. A temporary test alias accepted through HI alone is never added to the invitation list. Uninvited senders get no reply. An invited sender without a matching account gets the generic email prompt and cannot access account data.
+Verified customers can see their first name, balance, last five transactions, a 30-day summary, card and cheque book request status, transfer limits, KYC, interest rate, open ticket count, two-factor status, payee count, account type and spending. EMI and SIP estimates use hypothetical USD amounts. No account or card numbers, counterparty details, ID documents or ticket contents are returned. Transfers, card changes, full statement downloads and other actions keep their existing NetBanking controls.
 
-An optional owner-only `backend/.channel-test.json` pairing permits one test sender to use HI with a specific linked device for at most 24 hours. The keyed binding includes the customer and unchanged registered contact. A conflicting registration invalidates the pairing. Email verification is still mandatory and SMS delivery is unaffected. Remove the file to withdraw the test immediately. Never commit it.
+An invitation is separate from a banking session. The relay remembers a keyed hash for senders who presented a private invitation so HI still works after the 30-minute language preference expires. Disconnecting, changing the linked identity or switching publication mode clears those hashes.
+
+In private mode only, an optional owner-only `backend/.channel-test.json` pairing permits one test sender to use HI with a specific linked device for at most 24 hours. The keyed binding includes the customer and unchanged registered contact. A conflicting registration invalidates the pairing. Email verification is still mandatory and SMS delivery is unaffected. Remove the file to withdraw the test immediately. Never commit it.
+
 
 ## Deployment
 

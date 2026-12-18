@@ -40,16 +40,25 @@ function welcome(name, hi) {
     hi ? 'ENGLISH · MENU · बंद करने के लिए STOP' : 'HINDI · MENU · STOP to sign out',
   ].join('\n');
 }
+function unmatched(hi) {
+  return hi ? 'इस WhatsApp नंबर से जुड़ा कोई सक्रिय खाता नहीं मिला। अपने पंजीकृत नंबर से HI भेजें या सहायता लें।\n' + site + '/contact' :
+    'We couldn’t find an active account linked to this WhatsApp number. Send HI from your registered number or contact support.\n' + site + '/contact';
+}
+function emailPrompt(hi) {
+  return hi ? '*ईमेल की पुष्टि करें*\nअपना पंजीकृत ईमेल पता इसी चैट में भेजें। पता मेल खाने पर हम उसी ईमेल पर चैट कोड भेजेंगे।\n\nयह सेवा आपके जवाब पढ़ सकती है। पासवर्ड, पिन या लॉगिन या भुगतान का ओटीपी कभी न भेजें।\n9 सहायता · ENGLISH · STOP' :
+    '*Verify your email*\nEnter your registered email address in this chat. If it matches, we’ll send a chat code to that address.\n\nThe linked service can read your replies. Never send passwords, PINs or login or payment OTPs.\n9 for help · HINDI · STOP';
+}
 function instructions(hi) {
-  return [hi ? '*चैट की पुष्टि करें*' : '*Verify this chat*',
-    hi ? 'अगर यह नंबर किसी एक सक्रिय खाते से जुड़ा है, तो पंजीकृत ईमेल पर भेजा गया CHAT- कोड 5 मिनट के अंदर इसी चैट में भेजें।' :
-      'If this number matches one active account, check your registered email. Reply here within 5 minutes with the full code starting with CHAT-.',
-    '', hi ? 'पुष्टि के बाद आप अपना नाम, बैलेंस और हाल के लेनदेन देख सकते हैं। 20 मिनट की निष्क्रियता या STOP के बाद नए कोड के लिए HI भेजें।' :
-      'Verification lets you view your name, balances and recent activity. After 20 minutes of inactivity or STOP, send HI for a new email code.',
+  return [hi ? '*अपना ईमेल देखें*' : '*Check your email*',
+    hi ? 'पंजीकृत ईमेल पर मिला पूरा CHAT- कोड 5 मिनट के अंदर इसी चैट में भेजें।' :
+      'Reply here within 5 minutes with the full code starting with CHAT- from your registered email.',
+    '', hi ? 'पुष्टि के बाद आप अपना नाम, बैलेंस और हाल के लेनदेन देख सकते हैं। 20 मिनट की निष्क्रियता या STOP के बाद फिर से पुष्टि के लिए HI भेजें।' :
+      'Once verified, you can see your first name, balance and recent activity. After 20 minutes of inactivity or STOP, send HI to verify again.',
     '', hi ? 'लॉगिन या भुगतान ओटीपी, पिन या पासवर्ड कभी न भेजें।' :
       'Never send a login or payment OTP, PIN or password.',
     hi ? '60 सेकंड बाद RESEND · 9 सहायता · ENGLISH · STOP' : 'RESEND after 60 seconds · 9 for help · HINDI · STOP'].join('\n');
 }
+
 function calculator(word, loan, hi) {
   const inputs = word.match(/^(emi|sip) ([1-9]\d{0,7}(?:\.\d{1,2})?) (\d{1,2}(?:\.\d{1,2})?) ([1-9]\d{0,2})$/);
   if (!inputs || Number(inputs[3]) > 50 || Number(inputs[4]) > 480) {
@@ -122,4 +131,4 @@ function answer(n, d, hi, word) {
   }
   return [...out, '', footer].join('\n');
 }
-module.exports = { answer, choice, instructions, labels };
+module.exports = { answer, choice, instructions, emailPrompt, unmatched, labels };

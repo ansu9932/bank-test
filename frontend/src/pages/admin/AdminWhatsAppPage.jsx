@@ -4,14 +4,15 @@ import {
   RiCheckLine, RiArrowRightUpLine,
 } from 'react-icons/ri';
 import api from '../../services/api';
+import { publicChatURL } from '../../components/public/WhatsAppLink';
 import './whatsapp.css';
 
 function Preview({ samples }) {
   const [topic, setTopic] = useState(0);
   const [language, setLanguage] = useState('en');
   const [verified, setVerified] = useState(true);
-  const privatePreview = verified && !!samples[0]?.verified;
-  const replies = privatePreview ? samples.map(s => s.verified) : samples;
+  const steps = samples[0]?.steps;
+  const replies = !verified && steps ? steps : samples.map(s => s.verified || s);
   return (
     <section className="wa-panel wa-preview">
       <div className="wa-row">
@@ -21,18 +22,18 @@ function Preview({ samples }) {
             onClick={() => setLanguage(lang)}>{lang === 'en' ? 'English' : 'हिंदी'}</button>)}
         </div>
       </div>
-      {samples[0]?.verified && <div className="wa-tabs" aria-label="Reply type">
-        <button type="button" aria-pressed={verified} onClick={() => setVerified(true)}>Verified chat</button>
-        <button type="button" aria-pressed={!verified} onClick={() => setVerified(false)}>Public guide</button>
+      {steps && <div className="wa-tabs" aria-label="Reply type">
+        <button type="button" aria-pressed={!verified} onClick={() => { setVerified(false); setTopic(0); }}>Verification</button>
+        <button type="button" aria-pressed={verified} onClick={() => { setVerified(true); setTopic(0); }}>Verified chat</button>
       </div>}
       <label className="wa-label">
-        Preview a menu choice
+        {verified ? 'Preview a menu choice' : 'Preview a verification step'}
         <select value={topic} onChange={e => setTopic(Number(e.target.value))}>
-          {replies.map(({ label }, i) => <option key={i} value={i}>{i ? i + '. ' : ''}{label}</option>)}
+          {replies.map(({ label }, i) => <option key={i} value={i}>{verified && i ? i + '. ' : ''}{label}</option>)}
         </select>
       </label>
       <div className="wa-thread">
-        <div className="wa-bubble wa-out">{topic || (privatePreview ? 'MENU' : language === 'hi' ? 'नमस्ते' : 'Hi Alister')}</div>
+        <div className="wa-bubble wa-out">{verified ? topic || 'MENU' : replies[topic]?.message}</div>
         <div className="wa-bubble wa-in" lang={language} aria-live="polite">
           {replies[topic]?.[language]?.split('*').map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}
         </div>
@@ -112,7 +113,7 @@ export default function AdminWhatsAppPage() {
     return () => clearTimeout(timer);
   }, [pairUntil]);
 
-  const link = working && 'https://wa.me/' + info.number + '?text=' + encodeURIComponent(live ? 'Hi Alister' : info.invitation);
+  const link = working && (live ? publicChatURL : 'https://wa.me/' + info.number + '?text=' + encodeURIComponent(info.invitation));
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -140,7 +141,7 @@ export default function AdminWhatsAppPage() {
             </div>
             {error && <p role="alert" className="wa-error">{error}</p>}
             {info && !working && <>
-              <p>Use a dedicated test number. Linking lets WAHA read incoming messages on that account. WhatsApp may restrict unofficial clients.</p>
+              <p>Use a dedicated number. Linking lets WAHA read incoming messages on that account. WhatsApp may restrict unofficial clients.</p>
               {pairing && (info.qr
                 ? <figure className="wa-qr"><img src={info.qr} width="248" height="248" alt="Private WhatsApp pairing QR" />
                     <figcaption>Scan on this screen. Keep this QR private.</figcaption></figure>
@@ -158,7 +159,7 @@ export default function AdminWhatsAppPage() {
             </>}
             {working && <>
               <p className="wa-phone">+{info.number}</p>
-              <p>{live ? 'The website shows this number. Visitors can open WhatsApp and send the greeting to start.' :
+              <p>{live ? 'The website and copied chat link open this number. Customers can send HI to verify their registered email.' :
                 'Send the prefilled invitation from the WhatsApp number registered to your test customer. Keep the link private.'}</p>
               {!live && <input className="wa-link" value={link} readOnly aria-label="Private test invitation" onFocus={e => e.target.select()} />}
               <div className="wa-actions">
@@ -176,8 +177,8 @@ export default function AdminWhatsAppPage() {
             </>}
             {info && info.state !== 'OFFLINE' && <div className="wa-controls">
               {confirm ? <>
-                <p>{confirm === 'publish' ? 'End private chats and show +' + info.number + ' on the website for the public guide?' :
-                  'Remove this linked device? The website link and automated replies will stop.'}</p>
+                <p>{confirm === 'publish' ? 'End private tests and publish +' + info.number + '? Verified customers will be able to view balances and recent transactions in WhatsApp. WAHA can read these messages.' :
+                  'Disconnect this number? Current sessions, codes and test invitations will expire. Pair a new number and publish it to resume service.'}</p>
                 <div className="wa-actions">
                   <button disabled={!!busy} type="button" className="wa-btn wa-primary"
                     onClick={() => load(confirm, confirm === 'publish' ? info.number : undefined)}>
@@ -195,14 +196,15 @@ export default function AdminWhatsAppPage() {
             </div>}
           </section>
           <section className="wa-panel">
-            <h2 className="wa-row"><RiShieldCheckLine size={20} /> Test a verified chat</h2>
+            <h2 className="wa-row"><RiShieldCheckLine size={20} /> Customer verification</h2>
             <ol className="wa-steps">
-              <li>Use a test account with an active, verified registration. Send the private invitation from its registered number.</li>
+              <li>{live ? 'Send HI from the WhatsApp number registered to an active account.' : 'Send the private invitation from a registered WhatsApp number.'} Unrecognized numbers get no account access.</li>
+              <li>Enter the registered email address in the chat. Only a match triggers an email.</li>
               <li>Reply in the same WhatsApp chat with the full CHAT- code from the registered email. Never send a login or payment OTP.</li>
               <li>After the welcome message, send 1 for balance, 2 for transactions, MENU for all choices or STOP to sign out.</li>
             </ol>
-            <p className="wa-note">Email codes expire in 5 minutes. After 20 minutes of inactivity or STOP, send HI and verify with a new email code.</p>
-            <p className="wa-note">The linked WAHA service can read replies. Publishing ends private testing and enables the public guide only.</p>
+            <p className="wa-note">Email codes expire in 5 minutes. After 20 minutes of inactivity or STOP, send HI and verify again.</p>
+            <p className="wa-note">WAHA can read incoming messages and replies. To switch numbers, disconnect, scan the QR with the new phone and select Publish on website. Existing public links will follow the new number.</p>
           </section>
         </div>
         {samples.length > 0 && <Preview samples={samples} />}

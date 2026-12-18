@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { createChannel, createClient } = require('./whatsapp');
 const { bankClient } = require('./banking');
-const { labels, answer } = require('./bankingMenu');
+const { labels, answer, emailPrompt, unmatched, instructions } = require('./bankingMenu');
 const { reply, services } = require('./menu');
 
 // Synthetic values only, even when the preview is opened by an authenticated admin.
@@ -17,6 +17,11 @@ const preview = ['Menu', ...services.map(s => s[0])].map((label, i) => ({
   label, en: reply(String(i)), hi: reply(String(i), 'hi'),
   verified: { label: i ? labels[i - 1][0] : 'Welcome', en: answer(i, sample, false, String(i)), hi: answer(i, sample, true, String(i)) },
 }));
+preview[0].steps = [
+  ['Registered number', 'HI', emailPrompt],
+  ['Matching email', 'name@example.com', instructions],
+  ['Unregistered number', 'HI', unmatched],
+].map(([label, message, prompt]) => ({ label, message, en: prompt(false), hi: prompt(true) }));
 
 async function read(req, limit) {
   const chunks = [];

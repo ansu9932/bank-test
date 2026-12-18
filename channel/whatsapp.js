@@ -78,6 +78,7 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
   function reset() {
     forgetChats();
     pairing = null;
+    Object.assign(stats, { replies: 0, failures: 0, lastSent: null });
     db.exec('DELETE FROM preferences;');
   }
   function invitation(link) {
@@ -85,7 +86,10 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
   }
   const status = async (actor, wantQR = false) => {
     const session = await call('/sessions/default');
-    if (!session) return { state: 'OFFLINE' };
+    if (!session) {
+      if (get('identity')) reset();
+      return { state: 'OFFLINE' };
+    }
     const state = session.status;
     const link = session.config?.metadata?.link;
     if (!link || link !== get('link')) return { state: 'UNMANAGED' };
@@ -100,6 +104,11 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
       }
       const published = get('published') === identity;
       return { state, number, published, ...(!published && actor ? { invitation: invitation(link) } : {}) };
+    }
+    if (state === 'SCAN_QR_CODE' && get('identity')) {
+      forgetChats();
+      set('identity', '');
+      set('published', '');
     }
     const view = { state };
     if (wantQR && actor && pairing?.actor === actor && pairing.expires > clock() && state === 'SCAN_QR_CODE') {
@@ -150,10 +159,10 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
     } finally { changing = false; }
   }
 
-  async function connected({ number, revision, sender }) {
-    if (changing || revision !== epoch || get('published')) return false;
+  async function connected({ number, revision, sender, published }) {
+    if (changing || revision !== epoch || !!get('published') !== published) return false;
     const live = await status(null);
-    return !changing && epoch === revision && live.state === 'WORKING' && !live.published && live.number === number &&
+    return !changing && epoch === revision && live.state === 'WORKING' && live.published === published && live.number === number &&
       !!db.prepare('SELECT 1 FROM conversations WHERE sender=? AND expires>?').get(sender, clock());
   }
 
@@ -179,7 +188,7 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
         !Number.isFinite(event.timestamp) || Math.abs(now - event.timestamp) > maxAge ||
         !Number.isFinite(p?.timestamp) || Math.abs(now - p.timestamp * 1000) > maxAge ||
         p.fromMe !== false || p.hasMedia !== false || p.media || p.mediaUrl || typeof p.body !== 'string' ||
-        !p.body.trim() || p.body.length > 96 || typeof p.id !== 'string' || !p.id || p.id.length > 256 ||
+        !p.body.trim() || p.body.length > 204 || typeof p.id !== 'string' || !p.id || p.id.length > 256 ||
         typeof p.from !== 'string' || !/^\d{6,22}@(c\.us|lid)$/.test(p.from) ||
         p.from === event.me?.id || p.from === event.me?.lid || p.from === numberOf(event.me) + '@c.us') return 204;
 
@@ -204,7 +213,7 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
   async function respond({ p, event, sender, link, now, revision }) {
     const id = hmac(secret, 'message:' + sender + ':' + p.id);
     const word = normalize(p.body).replace(/^(hi|hello|menu|start|stop|ho stop)[!.]+$/, '$1');
-    const privateStart = word === normalize(invitation(link));
+    const privateStart = !get('published') && word === normalize(invitation(link));
     const existing = db.prepare('SELECT language FROM conversations WHERE sender=? AND expires>?').get(sender, now);
     if (!existing && !privateStart && !((get('published') || chats) && startWords.includes(word))) return 204;
     if (db.prepare('SELECT 1 FROM receipts WHERE event=?').get(id)) return 204;
@@ -234,18 +243,20 @@ function createChannel({ call, secret, database, bank, clock = Date.now }) {
     let answer;
     if (stopping) {
       answer = language === 'hi' ? 'बातचीत बंद कर दी गई है।' : 'Chat ended. No further replies until you start again.';
-      if (chats && !live.published) answer += language === 'hi'
-        ? ' पंजीकृत ईमेल पर नया CHAT- कोड पाने के लिए HI भेजें।'
-        : ' Send HI for a new CHAT- code at your registered email.';
-    } else if (chats && !live.published) {
+      if (chats) answer += language === 'hi'
+        ? ' फिर से पुष्टि के लिए HI भेजें और अपना पंजीकृत ईमेल दर्ज करें।'
+        : ' Send HI and enter your registered email to verify again.';
+    } else if (chats) {
       if (privateStart) db.prepare('INSERT OR IGNORE INTO invitations VALUES (?)').run(sender);
-      const context = { from: p.from, sender, word: privateStart ? 'hi' : word, language, number: live.number, revision };
+      const context = { from: p.from, sender, word: privateStart ? 'hi' : word, text: p.body.trim(),
+        language, number: live.number, published: live.published, revision };
       try { answer = await chats.respond(context); }
       catch {
         answer = language === 'hi' ? 'सेवा उपलब्ध नहीं है। फिर कोशिश करें या STOP भेजें।' :
           'Banking is temporarily unavailable. Try again or send STOP.';
       }
       if (!answer || !(await connected(context))) return 204;
+      if (context.unmatched) db.prepare('DELETE FROM conversations WHERE sender=?').run(sender);
     } else {
       answer = reply(privateStart ? 'hi' : word, language);
     }
