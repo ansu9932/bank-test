@@ -1,14 +1,14 @@
 {
   "title": "Your account. From start to sign in.",
   "language": "English",
-  "disclosure": "Illustrated walkthrough based on this project's web flow. Example data only; this is not a live account recording. The activation deposit is a sandbox simulation, not a real payment.",
+  "disclosure": "This walkthrough uses example screens and data. The example activation step charges no card.",
   "scenes": [
     {
       "id": "welcome", "duration": 8, "chapter": "The complete walkthrough", "title": "Your account.\nFrom start\nto sign in.",
       "description": "A clear, step-by-step guide to opening your Alister Bank web account.",
       "steps": ["Apply with your details", "Complete identity verification", "Set up your account and sign in"],
       "note": "Illustrated guide · Example data only", "panel": "journey", "panelTitle": "One journey. Every step.",
-      "transcript": "Welcome to the Alister Bank web account guide. Follow the application, email verification, video KYC, sandbox activation, account setup, and first sign-in. These are illustrative screens with example data, not a live account recording."
+      "transcript": "Welcome to the Alister Bank web account guide. Follow the application, email verification, video KYC, activation, account setup, and first sign-in. The walkthrough uses example screens and data."
     },
     {
       "id": "prepare", "duration": 12, "chapter": "Before you begin", "title": "A little preparation.\nA smoother start.",
@@ -87,11 +87,11 @@
       "button": "Submit Verification", "transcript": "Capture your identity document using the on-screen guide. Keep every edge visible and avoid glare. Review the extracted name, date of birth, and ID number, correcting any reading errors. Submit the verification. A successful capture is not a guarantee of approval; wait for the next email."
     },
     {
-      "id": "activation", "duration": 14, "chapter": "Activation · Sandbox deposit", "title": "Complete the\nactivation step.",
+      "id": "activation", "duration": 14, "chapter": "Activation · Example deposit", "title": "Complete the\nactivation step.",
       "description": "After KYC processing, open the activation-deposit link sent by email.",
-      "steps": ["Check the account and minimum amount shown", "Use only an admin-approved sandbox test card", "Wait for confirmation and the setup email"],
-      "note": "Simulation only. Do not enter a real payment card.", "panel": "deposit", "panelTitle": "Activation Deposit",
-      "button": "Complete sandbox activation", "transcript": "After KYC processing, open the activation-deposit link in your email. Check the account and minimum amount shown. This project's deposit is a sandbox simulation, not a real payment. Use only an admin-approved sandbox test card, never a real payment card. After confirmation, wait for the separate account-setup email."
+      "steps": ["Check the account and minimum amount shown", "Use a card approved for the walkthrough", "Wait for confirmation and the setup email"],
+      "note": "Use example card details only.", "panel": "deposit", "panelTitle": "Activation Deposit",
+      "button": "Complete example activation", "transcript": "After KYC processing, open the activation-deposit link in your email. Check the account and minimum amount shown. The walkthrough charges no card. Use only an approved example card, and wait for the separate account-setup email."
     },
     {
       "id": "setup", "duration": 14, "chapter": "Account setup · Your credentials", "title": "Make your\naccount yours.",

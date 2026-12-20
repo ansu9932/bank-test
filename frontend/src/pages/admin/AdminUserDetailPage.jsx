@@ -17,7 +17,7 @@ const TRANSFER_METHOD_DEFS = [
   { key: 'upi', label: 'UPI', desc: 'Pay to any UPI ID' },
   { key: 'internal', label: 'Alister Internal', desc: 'On-us Alister → Alister' },
   { key: 'add_money', label: 'Add Money', desc: 'Deposit / top-up funds' },
-  { key: 'swift', label: 'SWIFT (International)', desc: 'Cross-border wire · demo/simulated' },
+  { key: 'swift', label: 'SWIFT (International)', desc: 'Cross-border transfer preview' },
 ];
 
 export default function AdminUserDetailPage() {

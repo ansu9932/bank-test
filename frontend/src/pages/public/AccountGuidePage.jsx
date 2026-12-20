@@ -7,7 +7,7 @@ import guide from '../../content/account-guide.json';
 
 export default function AccountGuidePage() {
   return (
-    <PageTransition title="How to Open an Account — Video Guide | Alister Bank" description="Watch the complete Alister Bank account-opening walkthrough: application, email verification, video KYC, sandbox activation, account setup, and first login.">
+    <PageTransition title="How to Open an Account — Video Guide | Alister Bank" description="Follow the Alister Bank account-opening walkthrough from application and verification to account setup and first sign-in.">
       <div className="account-guide font-sans">
         <header className="guide-header">
           <div className="guide-container guide-header-inner">
@@ -29,7 +29,7 @@ export default function AccountGuidePage() {
 
           <aside className="guide-disclosure" id="guide-video-description">
             <Info size={20} aria-hidden="true" />
-            <div><h2>A guide, not a live account recording</h2><p>{guide.disclosure} Do not use real payment-card details in the simulation.</p></div>
+            <div><h2>About this walkthrough</h2><p>{guide.disclosure} Use example card details only.</p></div>
           </aside>
 
           <section className="guide-next-step" aria-labelledby="guide-ready-title">

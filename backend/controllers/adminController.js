@@ -1370,7 +1370,7 @@ exports.addApprovedCard = async (req, res) => {
       entityId: card.id,
       ipAddress: req.ip,
       status: 'success',
-      description: `Sandbox approved card added (ending ${card.last4}).`,
+      description: `Approved example card added (ending ${card.last4}).`,
     });
 
     return created(res, {
@@ -1427,7 +1427,7 @@ exports.deleteApprovedCard = async (req, res) => {
       entityId: req.params.id,
       ipAddress: req.ip,
       status: 'success',
-      description: `Sandbox approved card deleted (ending ${last4}).`,
+      description: `Approved example card deleted (ending ${last4}).`,
     });
 
     return success(res, {}, 'Approved card deleted.');

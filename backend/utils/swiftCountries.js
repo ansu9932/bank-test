@@ -13,8 +13,7 @@
 
 // Shared disclaimer appended to every SWIFT email + shown in the UI.
 const SWIFT_DEMO_DISCLAIMER =
-  'This is a simulated transfer inside an Alister Bank demo environment. '
-  + 'No real money is sent and no real international payment is processed.';
+  'This transfer is for illustration. No money is sent and no international payment is processed.';
 
 const SWIFT_COUNTRIES = Object.freeze({
   IN: Object.freeze({

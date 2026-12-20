@@ -112,7 +112,7 @@ function settle(loan, balance, now, action = 'tick', expected = {}) {
       const amount = full ? summary.payoff : summary.nextDue;
       check(full || summary.totalDue, 'There is no installment due yet.', 409);
       check(expected.amount === amount && expected.n === summary.nextN, 'Refresh the loan before paying.', 409);
-      check(balance >= amount, 'Your simulated balance is too low. No debit was made.', 409);
+      check(balance >= amount, 'Your preview balance is too low to record this installment.', 409);
       balance -= amount;
       record({ kind: full ? 'payoff' : 'payment', n: summary.nextN, amount });
       if (full) loan.status = 'closed';

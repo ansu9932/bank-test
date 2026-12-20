@@ -114,6 +114,7 @@ if (require.main === module) test('isolated loan API from customer profile to si
     const review = ()=>admin('/'+id+'/review',{decision:'approve',reviewed:true});
     assert.deepEqual((await Promise.all([review(),review()])).map(x=>x.status).sort(),[200,409]);
     assert.match(inbox[2][2],/approved/);
+    assert.match(inbox[2][3],/does not release funds/);
     assert.match(inbox[3][2],/agreement/);
     const offer = await ok(call(base));
     const sign = token=>call(base+'/sign',upload({token,kyc:true,agree:true,automatic:true},'signature'));
@@ -123,15 +124,15 @@ if (require.main === module) test('isolated loan API from customer profile to si
     if (second!==code) assert.equal((await call(base+'/confirm',{code})).status,400);
     await ok(call(base+'/confirm',{code:second}));
     const scheduledMail = inbox.find(([, , title]) => title === 'Agreement confirmed');
-    assert.match(scheduledMail?.[3], /The credit normally appears in the test ledger/);
+    assert.match(scheduledMail?.[3], /No funds move to your bank account/);
     f.advance(719999);
     await service.tick();
     assert.equal(await Ledger.count(),0);
     f.advance(1);
     await Promise.all([service.tick(),service.tick()]);
     assert.equal(await Ledger.count(),1);
-    const postedMail = inbox.find(([, , title]) => title === 'Credit posted');
-    assert.match(postedMail?.[3], /The test ledger shows/);
+    const postedMail = inbox.find(([, , title]) => title === 'Loan preview updated');
+    assert.match(postedMail?.[3], /No funds were disbursed and no payment is due/);
     assert.equal((await ok(call('loans'))).balance,1000000);
     const row = await ok(call(base));
     const { instant }=require('../loans/schedule');

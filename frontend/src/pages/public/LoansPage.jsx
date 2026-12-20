@@ -26,7 +26,7 @@ function Planner({catalog}) {
   return <>
     <div className="ln-hero">
       <div className="ln-stack">
-        <div className="ln-section">Loan simulation <span>/</span> USD planner</div>
+        <div className="ln-section">Loan planner <span>/</span> USD</div>
         <h1>Plan your monthly payment</h1>
         <p>Compare six loan types, review the paperwork and see how much interest you would pay.</p>
         <div className="ln-actions"><button className="ln-primary" disabled={!ok || !catalog.enabled} onClick={()=>setDialog('apply')}>Apply for a loan <ArrowRight size={18}/></button>
@@ -54,7 +54,7 @@ function Planner({catalog}) {
           <Icon size={21}/><strong>{item.label}</strong><span>{item.bps/100}% per year</span></button>;
       })}</div>
       <div className="ln-panel ln-requirements"><div><h3>{p.label} loan</h3><p>{p.description}</p><p>12–{p.maxMonths} monthly payments</p></div>
-        <div><h3>What to prepare</h3><p>Your Alister account number and access to your registered email. For the simulation, use fictional income records and six months of example statements.</p>
+        <div><h3>What to prepare</h3><p>Your Alister account number and access to your registered email. Use fictional income records and six months of example statements for the loan preview.</p>
           {p.documents.map(([k,v])=><div key={k}>· {v}</div>)}</div>
         <button className="ln-primary" disabled={!ok||!catalog.enabled} onClick={()=>setDialog('apply')}>Apply <ArrowRight size={16}/></button>
       </div>
@@ -77,7 +77,7 @@ function Calculator() {
 }
 export default function LoansPage({apply}) {
   if (!apply) return <Calculator/>;
-  return <PageTransition title="Loan application — Alister Bank" description="Verify your account and complete your loan simulation.">
+  return <PageTransition title="Loan application — Alister Bank" description="Verify your account and complete a loan preview.">
     <Apply guest/>
   </PageTransition>;
 }

@@ -134,7 +134,7 @@ def render_scene(index):
     focus = []
     kind = scene['panel']
     if kind in ('journey', 'finish'):
-        stages = [('Apply', 'Personal details, address and documents'), ('Verify', 'Email code, face check and ID review'), ('Activate', 'Sandbox step and credential setup'), ('Sign in', 'Your account dashboard')]
+        stages = [('Apply', 'Personal details, address and documents'), ('Verify', 'Email code, face check and ID review'), ('Activate', 'Example deposit and credential setup'), ('Sign in', 'Your account dashboard')]
         for j, (label, detail) in enumerate(stages):
             yy = 409 + j * 99
             box(d, (922, yy, 983, yy + 61), RED if kind == 'journey' and j == 0 else PAPER, 16)
@@ -212,11 +212,11 @@ def render_scene(index):
         focus = [(1068, 397, 1602, 673), button(d, scene['button'], 800)]
     elif kind == 'deposit':
         box(d, (922, 407, 1758, 472), RED, 12)
-        text(d, (1119, 430), 'SANDBOX · NO REAL PAYMENT', 23, WHITE, 600)
+        text(d, (1160, 430), 'EXAMPLE · NO CARD CHARGE', 23, WHITE, 600)
         text(d, (923, 512), 'Required minimum', 21, MUTED)
         text(d, (923, 551), 'Use the amount shown in your link', 30, INK, 550, 'heading')
-        focus.append(row(d, 'Payment card', 'Admin-approved test card only', 922, 620, 836))
-        text(d, (923, 744), 'Never enter real card details in this simulation.', 23, RED, 500)
+        focus.append(row(d, 'Payment card', 'Approved example card only', 922, 620, 836))
+        text(d, (923, 744), 'Use example card details only.', 23, RED, 500)
         focus.append(button(d, scene['button'], 800))
     elif kind == 'login':
         box(d, (922, 400, 1758, 449), PAPER, 10)
@@ -241,7 +241,7 @@ def timestamp(seconds, separator='.'):
 
 
 def write_captions():
-    vtt, srt, metadata = ['WEBVTT', ''], [], [';FFMETADATA1', 'title=Alister Bank | From application to login', 'comment=Illustrated tutorial; activation deposit is a sandbox simulation.']
+    vtt, srt, metadata = ['WEBVTT', ''], [], [';FFMETADATA1', 'title=Alister Bank | From application to login', 'comment=Illustrated tutorial with an example activation deposit.']
     elapsed, cue = 0, 0
     for scene in SCENES:
         words = scene['transcript'].split()

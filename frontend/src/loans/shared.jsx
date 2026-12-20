@@ -58,7 +58,7 @@ export function Notice({error,busy,children}) {
 }
 export function LoanHeading({children}) {
   return <div className="ln-heading"><h1>{children}</h1>
-    <p><strong>Loan simulation</strong> · No money is lent or owed.</p></div>;
+    <p>Loan previews do not disburse funds or create a repayment obligation.</p></div>;
 }
 export function Modal({title,close,children}) {
   const ref=useRef(null);
@@ -68,8 +68,8 @@ export function Modal({title,close,children}) {
     {children}
   </dialog>;
 }
-export function Facts({items}) {
-  return <dl className="ln-facts">{items.map(([key,value])=><div key={key}><dt>{key}</dt><dd className={String(value).length>20?'ln-long':''}>{value ?? '—'}</dd></div>)}</dl>;
+export function Facts({items,className=''}) {
+  return <dl className={`ln-facts ${className}`}>{items.map(([key,value])=><div key={key}><dt>{key}</dt><dd className={String(value).length>20?'ln-long':''}>{value ?? '—'}</dd></div>)}</dl>;
 }
 export function ProfileFacts({profile:p, customerRef}) {
   return <Facts items={[['Applicant',p.name],['Account','•••• '+p.ending],
@@ -118,7 +118,7 @@ export function Schedule({loan:l}) {
       </div>
     </details>
     {!!l.activity?.length && <details className="ln-terms"><summary>Loan activity · {l.activity.length}</summary>
-      {l.activity.map((e,i)=><p key={i}>{moment(e.at)} · {e.kind==='test_funding'?'Simulated top-up':e.kind} · {money(e.fee || e.amount)} {e.n ? ' · EMI '+e.n:''}</p>)}
+      {l.activity.map((e,i)=><p key={i}>{moment(e.at)} · {e.kind==='test_funding'?'Preview top-up':e.kind} · {money(e.fee || e.amount)} {e.n ? ' · EMI '+e.n:''}</p>)}
     </details>}
   </div>;
 }
@@ -145,7 +145,7 @@ export function ApplicationDetails({loan:l,admin=false}) {
 }
 export function Contract({loan:l}) {
   const download = () => {
-    const lines=['LOAN SIMULATION · No money is lent or owed.',l.label+' loan · '+l.reference,l.form.profile.name+' · account ending '+l.form.profile.ending,
+    const lines=['LOAN PREVIEW · No funds are disbursed and no payment is owed.',l.label+' loan · '+l.reference,l.form.profile.name+' · account ending '+l.form.profile.ending,
       money(l.amount)+' at '+l.bps/100+'% fixed for '+l.months+' months', 'APR estimate '+l.offer.apr+'% · Total '+money(l.offer.total)+' · Interest '+money(l.offer.interest),
       'Application '+moment(l.applicationAt)+' · Signed '+moment(l.signedAt),'Initial automatic debit '+(l.initialAutomatic?'yes':'no'),
       'Agreement reference '+l.acceptanceHash, 'Signature digest '+l.files.find(f=>f.kind==='signature')?.checksum,

@@ -4,11 +4,11 @@ Welcome to the Alister Bank web account guide. Follow the application, email ver
 
 2
 00:00:02,667 --> 00:00:05,333
-video KYC, sandbox activation, account setup, and first sign-in. These are illustrative screens
+video KYC, activation, account setup, and first sign-in. The walkthrough uses example screens
 
 3
 00:00:05,333 --> 00:00:08,000
-with example data, not a live account recording.
+and data.
 
 4
 00:00:08,000 --> 00:00:11,000
@@ -171,69 +171,65 @@ any reading errors. Submit the verification. A successful capture is not a guara
 of approval; wait for the next email.
 
 44
-00:02:10,000 --> 00:02:13,500
+00:02:10,000 --> 00:02:14,667
 After KYC processing, open the activation-deposit link in your email. Check the account
 
 45
-00:02:13,500 --> 00:02:17,000
-and minimum amount shown. This project's deposit is a sandbox simulation, not a
+00:02:14,667 --> 00:02:19,333
+and minimum amount shown. The walkthrough charges no card. Use only an approved
 
 46
-00:02:17,000 --> 00:02:20,500
-real payment. Use only an admin-approved sandbox test card, never a real payment
+00:02:19,333 --> 00:02:24,000
+example card, and wait for the separate account-setup email.
 
 47
-00:02:20,500 --> 00:02:24,000
-card. After confirmation, wait for the separate account-setup email.
-
-48
 00:02:24,000 --> 00:02:27,500
 Open the account-setup link from your email. Choose a username with at least
 
-49
+48
 00:02:27,500 --> 00:02:31,000
 five characters. Create a unique password with at least eight characters and confirm
 
-50
+49
 00:02:31,000 --> 00:02:34,500
 it. Set a four-digit security PIN used to authorize transfers. Select Activate My
 
-51
+50
 00:02:34,500 --> 00:02:38,000
 Account, then Login Now. Keep your password and PIN private.
 
-52
+51
 00:02:38,000 --> 00:02:40,400
 On the login page, choose the Password tab. Enter your username or registered
 
-53
+52
 00:02:40,400 --> 00:02:42,800
 email and your new password. Type the characters shown in your own CAPTCHA;
 
-54
+53
 00:02:42,800 --> 00:02:45,200
 refresh it if it is hard to read. Select Sign In. If your
 
-55
+54
 00:02:45,200 --> 00:02:47,600
 credentials are accepted, you will reach the dashboard. Use Forgot password if you
 
-56
+55
 00:02:47,600 --> 00:02:50,000
 need to reset your password.
 
-57
+56
 00:02:50,000 --> 00:02:52,000
 After a successful login, review your account details and explore the dashboard's account
 
-58
+57
 00:02:52,000 --> 00:02:54,000
 tools. Keep your OTP, password, and security PIN private, and sign out on
 
-59
+58
 00:02:54,000 --> 00:02:56,000
 shared devices. You can replay any chapter in this guide whenever you need
 
-60
+59
 00:02:56,000 --> 00:02:58,000
 a reminder.

@@ -4,10 +4,10 @@ WEBVTT
 Welcome to the Alister Bank web account guide. Follow the application, email verification,
 
 00:00:02.667 --> 00:00:05.333
-video KYC, sandbox activation, account setup, and first sign-in. These are illustrative screens
+video KYC, activation, account setup, and first sign-in. The walkthrough uses example screens
 
 00:00:05.333 --> 00:00:08.000
-with example data, not a live account recording.
+and data.
 
 00:00:08.000 --> 00:00:11.000
 Keep your email inbox, mobile number, identity documents, and signature ready. You will
@@ -129,17 +129,14 @@ any reading errors. Submit the verification. A successful capture is not a guara
 00:02:07.000 --> 00:02:10.000
 of approval; wait for the next email.
 
-00:02:10.000 --> 00:02:13.500
+00:02:10.000 --> 00:02:14.667
 After KYC processing, open the activation-deposit link in your email. Check the account
 
-00:02:13.500 --> 00:02:17.000
-and minimum amount shown. This project's deposit is a sandbox simulation, not a
+00:02:14.667 --> 00:02:19.333
+and minimum amount shown. The walkthrough charges no card. Use only an approved
 
-00:02:17.000 --> 00:02:20.500
-real payment. Use only an admin-approved sandbox test card, never a real payment
-
-00:02:20.500 --> 00:02:24.000
-card. After confirmation, wait for the separate account-setup email.
+00:02:19.333 --> 00:02:24.000
+example card, and wait for the separate account-setup email.
 
 00:02:24.000 --> 00:02:27.500
 Open the account-setup link from your email. Choose a username with at least

@@ -73,7 +73,7 @@ function build({ clock = Date.now, mail } = {}) {
   }));
   guest.use((_req,res) => error(res,'Unknown application step.',404));
   customer.use(availability, protect, requireActiveAccount, (req, res, next) =>
-    permitted(req.user) ? next() : error(res, 'The loan simulation is unavailable for this account.', 403));
+    permitted(req.user) ? next() : error(res, 'Loans are unavailable for this account.', 403));
   admin.use(availability, requireRole('super_admin','admin'));
   customer.post('/profile', route(req => service.profile(req.user.id, req.body.accountNumber)));
   customer.get('/', route(async req => {

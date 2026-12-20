@@ -13,7 +13,7 @@ const defaultApprovalLimit = 1_000_000_000_000;
 const committedStatuses = ['approved', 'signing', 'scheduled', 'held', 'active'];
 
 const ref = id => 'LN-' + id.slice(0, 8).toUpperCase();
-const money = cents => '$' + (cents / 100).toFixed(2);
+const money = cents => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const data = row => ({ id: row.id, product: row.product, amount: row.amount, months: row.months,
   bps: row.bps, status: row.status, ...row.record });
 const balanceOf = async (user_id, transaction) => Number(await Ledger.sum('delta', { where: { user_id }, transaction }) || 0);
@@ -68,14 +68,14 @@ function sendContent(row, type) {
   const terms = money(row.amount) + ' USD at ' + (row.bps / 100).toFixed(2) + '% for ' + row.months + ' months.';
   switch (type) {
     case 'submitted': return ['Application received', title + ' · ' + terms + ' We will review your submitted documents.'];
-    case 'approved': return ['Your loan application was approved', 'Your simulated ' + title.toLowerCase() + ' was approved. ' + terms + ' Your agreement will follow separately.'];
-    case 'agreement': return ['Review your loan agreement', terms + ' Sign in and open ' + ref(row.id) + ' to review your payment dates, return charges and cancellation rights before signing.'];
+    case 'approved': return ['Your loan preview was approved', 'Your ' + title.toLowerCase() + ' preview was approved. ' + terms + ' Your agreement will follow separately. This approval does not release funds.'];
+    case 'agreement': return ['Review your loan preview agreement', terms + ' Sign in and open ' + ref(row.id) + ' to review the example payment schedule, fees and cancellation terms. No payment is due.'];
     case 'declined': return ['Loan review completed', 'Your application was declined. Sign in to read the specific reason. To request a review, contact Support with your reference.'];
-    case 'scheduled': return ['Agreement confirmed', 'Your signed terms and schedule are available in Loans. The credit normally appears in the test ledger after 12 minutes. Contact Support if it takes over 24 hours.'];
-    case 'credit': return ['Credit posted', 'The test ledger shows ' + terms + ' Your first simulated payment is due on ' + row.record.offer.rows[0].date + ' (India time).'];
-    case 'return': return ['Payment returned', 'The simulated balance was too low. The schedule includes one $5 return charge. No payment is required from your bank account.'];
+    case 'scheduled': return ['Agreement confirmed', 'Your signed terms and schedule are available in Loans. Your loan preview normally updates after 12 minutes. No funds move to your bank account. Contact Support if it takes over 24 hours.'];
+    case 'credit': return ['Loan preview updated', terms + ' Your schedule shows the first example installment on ' + row.record.offer.rows[0].date + ' (India time). No funds were disbursed and no payment is due.'];
+    case 'return': return ['Installment skipped', 'The preview balance was too low. The example schedule shows a $5 return charge. No payment is required from your bank account.'];
     case 'closed': return ['Loan closed', 'Your outstanding loan balance is zero. Your repayment history is available in Loans.'];
-    case 'held': return ['Credit on hold', 'The credit window passed. Your simulated balance is unchanged. Contact Support to request a fresh offer.'];
+    case 'held': return ['Loan preview on hold', 'The scheduling window passed. Contact Support to request a fresh loan preview.'];
     default: return ['Application cancelled', 'This request was cancelled before funding.'];
   }
 }
@@ -110,7 +110,7 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
     row.pending_mail = [...(row.pending_mail || []), ...types.map(type => ({ id: crypto.randomUUID(), type }))];
     for (const type of types) {
       const [title, message] = sendContent(row, type);
-      await Notification.create({ user_id: row.user_id, title: 'Loan simulation · ' + title, message, type: 'system',
+      await Notification.create({ user_id: row.user_id, title: 'Loans · ' + title, message, type: 'system',
         action_url: '/dashboard/loans' }, { transaction });
     }
   }
@@ -312,7 +312,7 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
         const balance = await balanceOf(userId, transaction);
         const missing = due.totalDue - balance;
         check(missing > 0 && expected.n === due.nextN && expected.amount === missing,
-          'The payment or simulated balance changed. Refresh and try again.', 409);
+          'The installment or preview balance changed. Refresh and try again.', 409);
         await Ledger.create({ user_id: userId, loan_id: id, reference: id + '/shortfall/' + crypto.randomUUID(),
           kind: 'test_funding', delta: missing, balance: balance + missing, posted_at: new Date(now) }, { transaction });
         row.record = { ...row.record, activity: [...row.record.activity,

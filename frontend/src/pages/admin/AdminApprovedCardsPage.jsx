@@ -72,15 +72,14 @@ export default function AdminApprovedCardsPage() {
     <div className="space-y-5 max-w-4xl">
       <div>
         <h1 className="page-title">Approved Cards</h1>
-        <p className="text-dark-300 text-sm">Sandbox allow-list for the activation-deposit simulator.</p>
+        <p className="text-dark-300 text-sm">Approved example cards for the activation walkthrough.</p>
       </div>
 
       <div className="rounded-xl px-4 py-3 flex items-start gap-2"
         style={{ background: 'rgba(245,196,81,0.1)', border: '1px solid rgba(245,196,81,0.3)' }}>
         <RiFlaskLine className="mt-0.5 flex-shrink-0" style={{ color: '#f5c451' }} />
         <p className="text-xs leading-relaxed" style={{ color: '#f5d98a' }}>
-          These cards are used <strong>only</strong> by the simulated activation-deposit flow. No real payment is
-          processed and no card is charged. Only cards listed and active here will be accepted on the deposit page.
+          Use example card details only. Active entries can be used in the activation walkthrough. This flow charges no card.
         </p>
       </div>
 
