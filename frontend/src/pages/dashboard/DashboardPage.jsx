@@ -26,6 +26,7 @@ import api from '../../services/api';
 import { fetchAccount } from '../../store/slices/accountSlice';
 import { fetchNotifications, markAllRead } from '../../store/slices/notificationSlice';
 import { format, formatDistanceToNow, isValid } from 'date-fns';
+import { exampleActivationDepositLabel, isExampleActivationDeposit } from '../../utils/transactionLabels';
 
 
 // ─── Safe date helper ─────────────────────────────────────────────────────────
@@ -301,7 +302,9 @@ function TransactionRow({ tx, index }) {
     ? tx.from_account_name || tx.description || 'Credit'
     : tx.to_account_name   || tx.description || 'Debit';
 
-  const description = tx.description || tx.narration || counterpartyName || 'Transaction';
+  const description = isExampleActivationDeposit(tx)
+    ? exampleActivationDepositLabel
+    : tx.description || tx.narration || counterpartyName || 'Transaction';
 
   const displayDate = safeFormat(tx.created_at, 'dd MMM', 'Recent');
   const displayTime = safeFormat(tx.created_at, 'HH:mm', '');
@@ -357,9 +360,9 @@ function TransactionRow({ tx, index }) {
         >
           {isCredit ? '+' : '-'}${amount.toLocaleString('en-US')}
         </p>
-        <p className="text-slate-600 text-[10px] mt-0.5">
-          Bal ${balanceAfter.toLocaleString('en-US')}
-        </p>
+        {tx.balance_after != null && (
+          <p className="text-slate-600 text-[10px] mt-0.5">Bal ${balanceAfter.toLocaleString('en-US')}</p>
+        )}
       </div>
     </motion.div>
   );

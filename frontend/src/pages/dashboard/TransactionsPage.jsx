@@ -9,6 +9,7 @@ import {
 import { fetchTransactions } from '../../store/slices/transactionSlice';
 import { safeFormat, safeCurrency } from '../../utils/dateHelpers';
 import { downloadReceipt } from '../../utils/downloadReceipt';
+import { exampleActivationDepositLabel, isExampleActivationDeposit } from '../../utils/transactionLabels';
 
 const modeColor = { NEFT: 'badge-info', RTGS: 'badge-brand', IMPS: 'badge-warning', INTERNAL: 'badge-success', SALARY: 'badge-success', INTEREST: 'badge-info', SYSTEM: 'badge-info', CHARGE: 'badge-danger' };
 
@@ -118,6 +119,9 @@ export default function TransactionsPage() {
           <div>
             {transactions.map((tx, idx) => {
               const isCredit = tx.transaction_type === 'credit';
+              const isExample = isExampleActivationDeposit(tx);
+              const counterparty = isCredit ? tx.from_account_name : tx.to_account_name;
+              const description = isExample ? exampleActivationDepositLabel : tx.description || counterparty || 'Transaction';
               return (
                 <motion.div key={tx.id}
                   initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }}
@@ -137,11 +141,13 @@ export default function TransactionsPage() {
                   {/* Description */}
                   <div className="sm:col-span-3 flex-1 min-w-0">
                     <p className="text-white text-sm font-medium truncate">
-                      {tx.description || (isCredit ? tx.from_account_name : tx.to_account_name) || 'Transaction'}
+                      {description}
                     </p>
-                    <p className="text-dark-400 text-xs mt-0.5 truncate">
-                      {isCredit ? (tx.from_account_name || 'Credit') : (tx.to_account_name || 'Debit')}
-                    </p>
+                    {!isExample && (
+                      <p className="text-dark-400 text-xs mt-0.5 truncate">
+                        {counterparty || (isCredit ? 'Credit' : 'Debit')}
+                      </p>
+                    )}
                   </div>
                   {/* Reference */}
                   <div className="hidden sm:block sm:col-span-2">
@@ -163,9 +169,9 @@ export default function TransactionsPage() {
                     <p className={`font-bold text-sm ${isCredit ? 'text-green-400' : 'text-red-400'}`}>
                       {isCredit ? '+' : '-'}${safeCurrency(tx.amount)}
                     </p>
-                    <p className="text-slate-500 text-[10px]">
-                      Bal: ${safeCurrency(tx.balance_after)}
-                    </p>
+                    {tx.balance_after != null && (
+                      <p className="text-slate-500 text-[10px]">Bal: ${safeCurrency(tx.balance_after)}</p>
+                    )}
                   </div>
                 </motion.div>
               );
@@ -205,6 +211,8 @@ export default function TransactionsPage() {
               {(() => {
                 const tx = selectedTx;
                 const isCredit = tx.transaction_type === 'credit';
+                const isExample = isExampleActivationDeposit(tx);
+                const description = isExample ? exampleActivationDepositLabel : tx.description;
                 const rows = [
                   ['Reference', tx.reference_number],
                   ['Date & Time', `${safeFormat(tx.created_at, 'dd MMM yyyy')} · ${safeFormat(tx.created_at, 'HH:mm:ss', '')}`],
@@ -214,7 +222,7 @@ export default function TransactionsPage() {
                   ...(tx.to_account_number ? [['Beneficiary A/c', tx.to_account_number]] : []),
                   ...(tx.to_bank_name ? [['Bank', tx.to_bank_name]] : []),
                   ...(tx.to_ifsc ? [['IFSC / SWIFT', tx.to_ifsc]] : []),
-                  ...(tx.description ? [['Remarks', tx.description]] : []),
+                  ...(description ? [['Remarks', description]] : []),
                   ...(tx.balance_after == null ? [] : [['Balance After', `$${safeCurrency(tx.balance_after)}`]]),
                 ];
                 return (
@@ -227,7 +235,7 @@ export default function TransactionsPage() {
                         </div>
                         <div>
                           <h2 className="text-white font-bold text-base">Transaction Details</h2>
-                          <p className="text-dark-400 text-xs mt-0.5">{isCredit ? 'Money received' : 'Money sent'}</p>
+                          <p className="text-dark-400 text-xs mt-0.5">{isExample ? 'Example entry' : (isCredit ? 'Money received' : 'Money sent')}</p>
                         </div>
                       </div>
                       <button onClick={() => setSelectedTx(null)} className="btn-ghost p-2" aria-label="Close details">
