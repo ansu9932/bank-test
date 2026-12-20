@@ -56,8 +56,8 @@ function sendContent(row, type) {
     case 'approved': return ['Your loan application was approved', 'Your simulated ' + title.toLowerCase() + ' was approved. ' + terms + ' Your agreement will follow separately.'];
     case 'agreement': return ['Review your loan agreement', terms + ' Sign in and open ' + ref(row.id) + ' to review your payment dates, return charges and cancellation rights before signing.'];
     case 'declined': return ['Loan review completed', 'Your application was declined. Sign in to read the specific reason. To request a review, contact Support with your reference.'];
-    case 'scheduled': return ['Agreement confirmed', 'Your signed terms and schedule are available in Loans. The simulated credit normally appears in 12 minutes. Contact Support if it takes over 24 hours.'];
-    case 'credit': return ['Simulated credit posted', terms + ' Your first simulated payment is due on ' + row.record.offer.rows[0].date + ' (India time).'];
+    case 'scheduled': return ['Agreement confirmed', 'Your signed terms and schedule are available in Loans. The credit normally appears in the test ledger after 12 minutes. Contact Support if it takes over 24 hours.'];
+    case 'credit': return ['Credit posted', 'The test ledger shows ' + terms + ' Your first simulated payment is due on ' + row.record.offer.rows[0].date + ' (India time).'];
     case 'return': return ['Payment returned', 'The simulated balance was too low. The schedule includes one $5 return charge. No payment is required from your bank account.'];
     case 'closed': return ['Loan closed', 'Your outstanding loan balance is zero. Your repayment history is available in Loans.'];
     case 'held': return ['Credit on hold', 'The credit window passed. Your simulated balance is unchanged. Contact Support to request a fresh offer.'];

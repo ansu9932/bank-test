@@ -89,7 +89,7 @@ function Detail({id,back,delivery}){
         {l.status==='submitted'&&<p role="status">Application submitted successfully. You’ll receive a decision at your registered email.</p>}
         {l.status==='declined'&&<p role="status">Reason for the decision · {l.reason}. Contact Support to request a review.</p>}
         {l.status==='held'&&<p>Credit has been paused. Contact Support before continuing.</p>}
-        {l.status==='scheduled'&&<p role="status">Agreement confirmed. Your simulated credit is scheduled for {moment(l.creditAt)}.</p>}
+        {l.status==='scheduled'&&<p role="status">Agreement confirmed. Your credit is scheduled for {moment(l.creditAt)} in the test ledger.</p>}
         {l.status==='approved'&&<p>Congratulations, your application was approved. Review the agreement before {moment(l.offerUntil)}. Payment dates update if you sign on another day.</p>}
         {l.mailPending&&<p>Your email is queued for delivery.</p>}
         {l.fundedAt && <Facts items={[['Principal outstanding',money(s.outstanding)],['Simulated balance',money(l.balance)],['Next unpaid EMI',money(s.nextDue)],
