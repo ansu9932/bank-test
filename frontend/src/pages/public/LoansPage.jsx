@@ -4,6 +4,7 @@ import { ArrowRight, UserRound, Building2, Home, CarFront, GraduationCap, Gem } 
 import PageTransition from '../../components/public/PageTransition';
 import { BalanceChart, Modal, Notice, money, useData, Enter } from '../../loans/shared';
 import '../../loans/loans.css';
+import { projection } from '../../loans/estimate';
 
 const icons = { personal: UserRound, business: Building2, home: Home, car: CarFront, education: GraduationCap, gold: Gem };
 function Planner({catalog}) {
@@ -14,14 +15,7 @@ function Planner({catalog}) {
   const p=catalog.products.find(item=>item.key===key);
   const principal = Math.round(Number(amount)*100);
   const ok = principal>=100000 && principal<=500000000 && /^\d+(\.\d{1,2})?$/.test(amount);
-  const rate = p.bps/120000;
-  const emi = Math.round((ok?principal:0)*rate/(1-(1+rate)**-term));
-  const values = [ok?principal:0];
-  for(let i=1;i<=term;i++) {
-    const remaining=values.at(-1);
-    values.push(i===term?0:remaining+Math.round(remaining*rate)-emi);
-  }
-  const cost = values.slice(0,-1).reduce((sum,v)=>sum+Math.round(v*rate),0);
+  const { emi, values, cost } = projection(ok ? principal : 0, p.bps, term);
   function start(){
     sessionStorage.setItem('loan-plan',JSON.stringify({key,amount,term}));
     setDialog('');

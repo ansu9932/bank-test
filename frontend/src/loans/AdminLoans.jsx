@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import { ArrowLeft, RefreshCw, ChevronRight } from 'lucide-react';
 import { ApplicationDetails, Contract, Enter, Notice, Facts, labels, money, moment, day, post, useData, useTask, LedgerNote } from './shared';
 import './loans.css';
+import { monthlyPayment } from './estimate';
 
 function Review({id,back}){
   const {value:l,error,reload}=useData('/admin/loans/'+id);
@@ -18,8 +19,7 @@ function Review({id,back}){
   };
   if(!l) return <><button onClick={back} className="ln-quiet">Back to applications</button><Notice error={error} busy/></>;
   const {income,commitments}=l.form.fields;
-  const rate=l.bps/120000;
-  const emi=l.emi||Math.round(l.amount*rate/(1-(1+rate)**-l.months));
+  const emi=l.emi||monthlyPayment(l.amount,l.bps,l.months);
   return <Enter className="ln-stack">
     <div className="ln-between"><button onClick={back} className="ln-quiet"><ArrowLeft size={16}/>Applications</button>
       <span className="ln-status">{labels[l.status]}</span></div>

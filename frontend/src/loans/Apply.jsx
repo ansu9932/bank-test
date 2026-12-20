@@ -1,4 +1,5 @@
 import React,{useState} from 'react';
+import { monthlyPayment } from './estimate';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CircleCheck } from 'lucide-react';
 import { Enter, Notice, useTask, useData, post, Facts, day, Clauses, LedgerNote, money } from './shared';
@@ -50,8 +51,7 @@ export default function Apply(){
       }
     });
   };
-  const r=product.bps/120000;
-  const emi=Math.round(Number(form.amount)*100*r/(1-(1+r)**-Number(form.months)));
+  const emi=monthlyPayment(Math.round(Number(form.amount)*100),product.bps,Number(form.months));
   return <main className="ln ln-stack">
     <Link className="ln-link" to="/dashboard/loans"><ArrowLeft size={16}/> My loans</Link>
     <h1>Apply for a loan</h1>
