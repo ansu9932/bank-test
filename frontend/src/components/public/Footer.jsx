@@ -1,6 +1,6 @@
 import WhatsAppLink from './WhatsAppLink';
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useMatch } from 'react-router-dom';
 import { ShieldCheck, Phone, Mail, MapPin, MessageCircle } from 'lucide-react';
 
 const PRODUCTS = [
@@ -30,6 +30,22 @@ const QUICK = [
 
 export default function Footer() {
   const year = new Date().getFullYear();
+  const loanPage = useMatch('/loans');
+  if (loanPage) {
+    return (
+      <footer className="ln ln-footer">
+        <div>
+          <strong>Alister Bank · Loan planner</strong>
+          <p>These examples use a separate USD test ledger. No money is lent or collected. Use sample documents and a sample signature only.</p>
+        </div>
+        <nav aria-label="Loan resources">
+          <Link to="/dashboard/loans">My applications</Link>
+          <Link to="/dashboard/support">Support</Link>
+          <Link to="/privacy-policy">Privacy</Link>
+        </nav>
+      </footer>
+    );
+  }
   return (
     <footer className="relative border-t border-white/[0.08]" style={{ background: '#080808' }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-12 py-14 lg:py-20">

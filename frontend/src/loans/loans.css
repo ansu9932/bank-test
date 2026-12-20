@@ -18,6 +18,10 @@ html.theme-light .ln {
 .ln p,.ln dt,.ln small,.ln span {color:var(--soft)}
 .ln small,.ln dt,.ln span {font-size:13px}
 .ln a {color:var(--accent)}
+.ln-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 32px;border-top:1px solid var(--line);padding:26px 16px 40px;font-size:14px}
+.ln-footer p {max-width:60ch;margin-top:6px}
+.ln-footer nav {display:flex;gap:18px;flex-wrap:wrap}
+.ln-footer nav a {display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .ln label {display:grid;gap:8px;font-size:14px;color:var(--ink);align-content:start}
 .ln input:not([type=checkbox],[type=range]),.ln select,.ln textarea {
   width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--tone); color:var(--ink);
