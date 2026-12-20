@@ -88,7 +88,7 @@ function answer(n, d, hi, word) {
     case 16: {
       if (d.unavailable) return out[0] + '\n' + t('Loan summaries are unavailable.', 'ऋण सारांश उपलब्ध नहीं है।') + '\n' + footer;
       if (!d.loans?.length) return out[0] + '\n' + t('No funded or scheduled loans.', 'कोई ऋण नहीं मिला।') + '\n' + footer;
-      out.push(t('Demo loans', 'डेमो ऋण') + ' · ' + d.count);
+      out.push(t('Loans', 'ऋण') + ' · ' + d.count);
       const cash = amount => money(amount / 100);
       for (const l of d.loans) {
         const status = l.status === 'closed' ? t('Closed','बंद') : l.status === 'scheduled' ? t('Scheduled','निर्धारित') : t('Active','सक्रिय');

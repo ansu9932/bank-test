@@ -231,7 +231,7 @@ const escapeHtml = (input) => String(input == null ? '' : input)
 
 const sendLoanEmail = async (email, reference, title, message, code) => {
   const url = siteUrl + '/dashboard/loans';
-  const label = 'Demo loan';
+  const label = 'Loan';
   const html = baseTemplate(bodyShell(
     badge(label + ' · ' + escapeHtml(reference)) + heading(escapeHtml(title)) + para(escapeHtml(message)) +
     (code ? infoBox(hl(escapeHtml(code)) + '<br>Expires in 5 minutes') : button('Open my loans', url))
