@@ -20,4 +20,11 @@ const Ledger = db.define('LoanLedger', {
   id: id(), user_id: { ...owner }, loan_id: T.UUID, reference: { type: T.STRING(120), unique: true, allowNull: false },
   kind: T.STRING(24), delta: T.BIGINT, balance: T.BIGINT, posted_at: T.DATE,
 }, { tableName: 'loan_ledger', indexes: [{ fields: ['user_id','posted_at'] }] });
-module.exports = { Loan, File, Ledger };
+// Short-lived email challenges, application-only passes and send quotas are
+// shared by the API workers. Only keyed digests are used as lookup keys.
+const Access = db.define('LoanAccess', {
+  id: { type: T.STRING(64), primaryKey: true },
+  data: { type: T.JSON, allowNull: false },
+  expires_at: { type: T.DATE, allowNull: false },
+}, { tableName: 'loan_access', indexes: [{ fields: ['expires_at'] }] });
+module.exports = { Loan, File, Ledger, Access };

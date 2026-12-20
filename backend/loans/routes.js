@@ -10,6 +10,7 @@ const { enabled, permitted, receive, prepare, open, digest } = require('./vault'
 const { makeService, serialize, balanceOf, policyHash } = require('./service');
 const { Loan, File } = require('./models');
 const { DAY } = require('./schedule');
+const { createAccess } = require('./access');
 
 const route = fn => async (req,res) => {
   try {
@@ -25,6 +26,7 @@ function parse(req) {
 }
 function build({ clock = Date.now, mail } = {}) {
   const service = makeService({ clock, mail });
+  const access = createAccess({ clock, mail });
   const customer = express.Router(), admin = express.Router();
   const availability = (req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
@@ -32,8 +34,46 @@ function build({ clock = Date.now, mail } = {}) {
     next();
   };
   customer.get('/catalog', (req, res) => success(res, { products, common, clauses, version, policy: policyHash, enabled: enabled() }));
+  // Only the application flow accepts a loan pass. No customer session is
+  // created and servicer, document, agreement and admin routes stay protected.
+  const guest = express.Router();
+  // Bound the number of in-memory multipart parsers and image decoders.
+  // A disconnected client must not hold a slot for the life of the worker.
+  const uploads = new Set();
+  customer.use('/access', availability, guest);
+  guest.post('/start', route(req => access.begin(req.body?.accountNumber)));
+  guest.post('/verify', route(req => access.verify(req.body?.ticket,req.body?.code)));
+  guest.post('/submit', async (req,res,next) => {
+    try {
+      req.loanPass = await access.permit(req.get('X-Loan-Access'),true);
+      if (res.destroyed) return;
+      const key = req.loanPass.key;
+      if (uploads.size >= 3 || uploads.has(key)) {
+        res.set('Retry-After','10');
+        return error(res,'An upload is in progress. Please try again in a few seconds.',429);
+      }
+      uploads.add(key);
+      res.once('close',()=>uploads.delete(key));
+      next();
+    } catch (e) {
+      error(res,e.loanStatus ? e.message : 'Unable to check your session.',e.loanStatus || 503);
+    }
+  }, receive, route(async req => {
+    const input = parse(req);
+    const files = await prepare(req.files, application(input).documents);
+    return service.apply(req.loanPass.owner,input,files,req.loanPass.authorize);
+  }));
+  guest.post('/confirm', route(async req => {
+    const { owner,loanId,authorize }=await access.permit(req.get('X-Loan-Access'),false);
+    return service.confirm(owner,loanId,req.body?.code,authorize);
+  }));
+  guest.post('/resend', route(async req => {
+    const { owner,loanId,authorize }=await access.permit(req.get('X-Loan-Access'),false);
+    return service.resend(owner,loanId,authorize);
+  }));
+  guest.use((_req,res) => error(res,'Unknown application step.',404));
   customer.use(availability, protect, requireActiveAccount, (req, res, next) =>
-    permitted(req.user) ? next() : error(res, 'The loan ledger is currently limited to the test account.', 403));
+    permitted(req.user) ? next() : error(res, 'The loan simulation is unavailable for this account.', 403));
   admin.use(availability, requireRole('super_admin','admin'));
   customer.post('/profile', route(req => service.profile(req.user.id, req.body.accountNumber)));
   customer.get('/', route(async req => {
@@ -96,6 +136,7 @@ function build({ clock = Date.now, mail } = {}) {
     busy = true;
     try {
       if (await service.tick()) console.warn('Some loan postings need review.');
+      await access.purge();
       await Loan.destroy({ where: { status: 'verifying', createdAt: { [Op.lt]: new Date(clock() - DAY) } } });
     } catch { console.warn('Loan processing delayed. Retrying.'); }
     finally { busy = false; }

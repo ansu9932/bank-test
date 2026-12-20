@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import { ArrowLeft, RefreshCw, ChevronRight } from 'lucide-react';
-import { ApplicationDetails, Contract, Enter, Notice, Facts, labels, money, moment, day, post, useData, useTask, LedgerNote } from './shared';
+import { ApplicationDetails, Contract, Enter, Notice, Facts, labels, money, moment, day, post, useData, useTask, LoanHeading } from './shared';
 import './loans.css';
 import { monthlyPayment } from './estimate';
 
@@ -23,12 +23,12 @@ function Review({id,back}){
   return <Enter className="ln-stack">
     <div className="ln-between"><button onClick={back} className="ln-quiet"><ArrowLeft size={16}/>Applications</button>
       <span className="ln-status">{labels[l.status]}</span></div>
-    <h1>{l.name}</h1><LedgerNote/>
+    <LoanHeading>{l.name}</LoanHeading>
     <div className="ln-panel ln-stack">
       <div className="ln-between"><div><span>{l.label} · {l.reference}</span><div className="ln-big">{money(l.amount)}</div></div><strong>{l.bps/100}% · {l.months} months</strong></div>
       <Facts items={[['Received',moment(l.submittedAt)],['Income per month',money(income)],['Other monthly debt',money(commitments)],['Estimated EMI',money(emi)],
         ['Debt payments / income',((emi+commitments)/income*100).toFixed(1)+'%'],['Remaining after debt',money(income-emi-commitments)],
-        ...(l.fundedAt?[['Ledger balance',money(l.balance)],['Outstanding',money(l.summary.outstanding)],['Last payment',moment(l.summary.lastAt)],
+        ...(l.fundedAt?[['Simulated balance',money(l.balance)],['Outstanding',money(l.summary.outstanding)],['Last payment',moment(l.summary.lastAt)],
           ['Due date',day(l.summary.nextDate)],['Total due',money(l.summary.totalDue)],['Overdue',money(l.summary.overdue)],['Returned debits',l.summary.returns]]:[])]}/>
       {l.reason && <p>Decision reason · {l.reason}</p>}
       {l.mailPending && <p>Notification queued. Delivery will be retried.</p>}
@@ -39,7 +39,7 @@ function Review({id,back}){
       <h2>Review decision</h2>
       <label>Decision<select value={decision} onChange={e=>setDecision(e.target.value)}><option value="approve">Approve application</option><option value="decline">Decline application</option></select></label>
       {decision==='approve'?<><label className="ln-check"><input type="checkbox" required checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>I reviewed the documents, purpose, currency risk and ability to repay.</label>
-        <p>Approval sends the customer a decision and then a separate agreement email. No credit posts until the customer confirms the agreement.</p></>:
+        <p>Approval sends the customer a decision and then a separate agreement email. The simulated credit follows confirmation of the agreement.</p></>:
         <label>Specific reason for the customer<textarea required minLength={2} maxLength={140} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
       <Notice error={task.error} busy={task.busy}/>
       <button disabled={task.busy} className="ln-primary">{decision==='approve'?'Approve and send agreement':'Decline and notify'}</button>
@@ -55,8 +55,7 @@ export default function AdminLoans(){
   const items=all.filter(l=>(!status||status===l.status)&&[l.name,l.customerRef,l.reference,l.label].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())));
   return <main className="ln ln-admin ln-stack">
     {id?<Review id={id} back={()=>setId('')}/>:<>
-      <div className="ln-between"><h1>Loan applications</h1><button onClick={reload} className="ln-quiet"><RefreshCw size={16}/>Refresh</button></div>
-      <LedgerNote/>
+      <div className="ln-between"><LoanHeading>Loan applications</LoanHeading><button onClick={reload} className="ln-quiet"><RefreshCw size={16}/>Refresh</button></div>
       <Facts items={[['Awaiting review',all.filter(l=>l.status==='submitted').length],['Active loans',all.filter(l=>l.status==='active').length],
         ['Funded customers',new Set(all.filter(l=>l.fundedAt).map(l=>l.customerId)).size],['Total overdue',money(all.reduce((s,l)=>s+l.summary.overdue,0))]]}/>
       <div className="ln-fields"><label>Find an application<input type="search" placeholder="Name, customer ID or loan reference" value={query} onChange={e=>setQuery(e.target.value)}/></label>

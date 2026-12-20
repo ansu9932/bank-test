@@ -18,11 +18,18 @@ const same = (x, y) => typeof x === 'string' && typeof y === 'string' && x.lengt
 const policyHash = digest(JSON.stringify({ version, clauses, products }));
 const identity = (user, account) => ({
   name: [user.first_name, user.last_name].join(' '), birth: user.date_of_birth, email: user.email,
+  fatherName: user.father_name?.trim() || null, motherName: user.mother_name?.trim() || null,
+  // Do not copy the full tax ID into any loan response or application snapshot.
+  panMasked: /^[A-Z]{5}\d{4}[A-Z]$/.test(user.pan_number || '') ? '••••••' + user.pan_number.slice(-4) : null,
   phone: user.phone, address: [user.address_line1, user.address_line2, user.city, user.state, user.pincode, user.country].filter(Boolean).join(', '),
   state: user.state, country: user.country, occupation: user.occupation || '', business: user.company_name || '',
   ending: account.account_number.slice(-4),
 });
 const business = row => products.find(p => p.key === row.product).label;
+const eligible = (user, account, now) => Boolean(user && !user.archived_at && user.account_status === 'active' &&
+  user.setup_completed && user.email_verified && user.kyc_status === 'approved' && account &&
+  account.user_id === user.id && account.status === 'active' && account.currency === 'USD' &&
+  (account.activation_deposit_done || !account.activation_deposit_due_at || +account.activation_deposit_due_at > now));
 function serialize(row, now, admin = false, detail = false) {
   const l = data(row);
   if (l.status === 'approved') l.offer = quote(l, now);
@@ -46,35 +53,36 @@ function sendContent(row, type) {
   const terms = money(row.amount) + ' USD at ' + (row.bps / 100).toFixed(2) + '% for ' + row.months + ' months.';
   switch (type) {
     case 'submitted': return ['Application received', title + ' · ' + terms + ' We will review your submitted documents.'];
-    case 'approved': return ['Your loan application was approved', 'Congratulations. Your ' + title.toLowerCase() + ' was approved for the USD test ledger. ' + terms + ' Your agreement will follow separately.'];
+    case 'approved': return ['Your loan application was approved', 'Your simulated ' + title.toLowerCase() + ' was approved. ' + terms + ' Your agreement will follow separately.'];
     case 'agreement': return ['Review your loan agreement', terms + ' Sign in and open ' + ref(row.id) + ' to review your payment dates, return charges and cancellation rights before signing.'];
     case 'declined': return ['Loan review completed', 'Your application was declined. Sign in to read the specific reason. To request a review, contact Support with your reference.'];
-    case 'scheduled': return ['Agreement confirmed', 'Your signed terms and schedule are available in Loans. Expect a test ledger credit within 24 hours, normally in 12 minutes.'];
-    case 'credit': return ['Loan credited to the separate ledger', terms + ' Your first payment is due on ' + row.record.offer.rows[0].date + ' (India time).'];
-    case 'return': return ['Payment returned', 'The scheduled payment could not be collected. A $5 return charge applies once. Check your unpaid amount in Loans or contact Support.'];
+    case 'scheduled': return ['Agreement confirmed', 'Your signed terms and schedule are available in Loans. The simulated credit normally appears in 12 minutes. Contact Support if it takes over 24 hours.'];
+    case 'credit': return ['Simulated credit posted', terms + ' Your first simulated payment is due on ' + row.record.offer.rows[0].date + ' (India time).'];
+    case 'return': return ['Payment returned', 'The simulated balance was too low. The schedule includes one $5 return charge. No payment is required from your bank account.'];
     case 'closed': return ['Loan closed', 'Your outstanding loan balance is zero. Your repayment history is available in Loans.'];
-    case 'held': return ['Credit on hold', 'The credit window passed. Your ledger was not credited. Contact Support to request a fresh offer.'];
+    case 'held': return ['Credit on hold', 'The credit window passed. Your simulated balance is unchanged. Contact Support to request a fresh offer.'];
     default: return ['Application cancelled', 'This request was cancelled before funding.'];
   }
 }
 function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
   // Lock the user first for every write. Applications share a separate dollar
   // ledger. The savings account is read for eligibility only.
-  async function locked(userId, loanId, task) {
+  async function locked(userId, loanId, task, accountNumber) {
     return sequelize.transaction(async transaction => {
       const opts = { transaction, lock: true, logging: false };
       const user = await User.findByPk(userId, opts);
-      check(user && !user.archived_at && user.account_status === 'active' && user.setup_completed &&
-        user.email_verified && user.kyc_status === 'approved', 'A verified active account is required.', 403);
-      const account = await Account.findOne({ ...opts, where: { user_id: user.id, status: 'active', currency: 'USD' } });
-      const now = clock();
-      check(account && (account.activation_deposit_done || !account.activation_deposit_due_at ||
-        +account.activation_deposit_due_at > now), 'An active USD account is required.', 403);
+      check(user, 'A verified active account is required.', 403);
       let row;
       if (loanId) {
-        row = await Loan.findOne({ ...opts, where: { id: loanId, user_id: user.id, account_id: account.id } });
+        row = await Loan.findOne({ ...opts, where: { id: loanId, user_id: user.id } });
         check(row, 'Loan unavailable.', 404);
+      } else {
+        check(typeof accountNumber === 'string' && /^\d{8,20}$/.test(accountNumber), 'Check your account number.', 403);
       }
+      const where = { user_id: user.id, ...(row ? { id: row.account_id } : { account_number: accountNumber }) };
+      const account = await Account.findOne({ ...opts, where });
+      const now = clock();
+      check(eligible(user, account, now), 'Check your account number and active USD account status.', 403);
       const profile = identity(user, account);
       const audit = (action, id, adminId, fields) => AuditLog.create({
         action: 'LOAN_' + action, user_id: user.id, admin_id: adminId || null, entity_type: 'Loan',
@@ -87,7 +95,7 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
     row.pending_mail = [...(row.pending_mail || []), ...types.map(type => ({ id: crypto.randomUUID(), type }))];
     for (const type of types) {
       const [title, message] = sendContent(row, type);
-      await Notification.create({ user_id: row.user_id, title, message, type: 'system',
+      await Notification.create({ user_id: row.user_id, title: 'Loan simulation · ' + title, message, type: 'system',
         action_url: '/dashboard/loans' }, { transaction });
     }
   }
@@ -151,11 +159,11 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
   }
   function matchAccount(ctx, number) {
     check(typeof number === 'string' && /^\d{8,20}$/.test(number) && number === ctx.account.account_number,
-      'Enter the USD account number for your signed-in profile.', 403);
+      'Check your USD account number.', 403);
     return ctx.profile;
   }
-  const profile = (user, number) => locked(user, null, ctx => matchAccount(ctx, number));
-  async function apply(userId, input, files) {
+  const profile = (user, number) => locked(user, null, ctx => matchAccount(ctx, number), number);
+  async function apply(userId, input, files, authorize) {
     const app = application(input);
     const result = await locked(userId, null, async ctx => {
       const { user, account, now, transaction, audit } = ctx;
@@ -174,10 +182,11 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
       ctx.row = await Loan.create({ id, user_id: userId, account_id: account.id, product: app.product.key,
         amount: app.amount, bps: app.product.bps, months: app.months, status: 'verifying', record,
         application: seal(JSON.stringify(form), id).toString('base64') }, { transaction, logging: false });
+      if (authorize) await authorize(ctx);
       await fileSet(ctx.row, files, transaction);
       await audit('STARTED', id);
       return issue(ctx);
-    });
+    }, input.accountNumber);
     return sendCode(result);
   }
   function contact(ctx) {
@@ -225,15 +234,17 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
     });
     return sendCode(result);
   }
-  async function resend(userId, id) {
+  async function resend(userId, id, authorize) {
     return sendCode(await locked(userId, id, async ctx => {
+      if (authorize) await authorize(ctx);
       contact(ctx);
       check(['verifying','signing'].includes(ctx.row.status), 'No pending confirmation.', 409);
       return issue(ctx);
     }));
   }
-  async function confirm(userId, id, code) {
+  async function confirm(userId, id, code, authorize) {
     const result = await locked(userId, id, async ctx => {
+      if (authorize) await authorize(ctx);
       const { row, user, transaction, now, audit } = ctx;
       contact(ctx);
       const c = row.challenge;
@@ -276,7 +287,7 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
         const balance = await balanceOf(userId, transaction);
         const missing = due.totalDue - balance;
         check(missing > 0 && expected.n === due.nextN && expected.amount === missing,
-          'The payment or ledger balance changed. Refresh and try again.', 409);
+          'The payment or simulated balance changed. Refresh and try again.', 409);
         await Ledger.create({ user_id: userId, loan_id: id, reference: id + '/shortfall/' + crypto.randomUUID(),
           kind: 'test_funding', delta: missing, balance: balance + missing, posted_at: new Date(now) }, { transaction });
         row.record = { ...row.record, activity: [...row.record.activity,
@@ -354,4 +365,4 @@ async function loanSummary(userId, now) {
       next: summary.nextDate, nextDue: summary.nextDue, returns: summary.returns };
   }) };
 }
-module.exports = { makeService, serialize, balanceOf, loanSummary, policyHash };
+module.exports = { makeService, serialize, balanceOf, loanSummary, policyHash, identity, eligible };

@@ -21,6 +21,7 @@ async function fixture() {
   const tokens = [], accounts = [], users = [];
   for (const j of [1,2]) {
     const u = await User.create({ customer_id:'TEST000'+j,first_name:j===1?'Isha':'Sam',last_name:'Example',
+      ...(j===1?{father_name:'Parent One',mother_name:'Parent Two',pan_number:'TESTP1234X'}:{}),
       email:'sample'+j+'@example.invalid',country:'India',phone:'900000001'+j,date_of_birth:'1992-01-20',
       gender:'female',address_line1:'Sample Road',city:'Bengaluru',state:'Karnataka',pincode:'560001',
       account_type:'savings',email_verified:true,kyc_status:'approved',account_status:'active',setup_completed:true });
@@ -40,27 +41,35 @@ async function fixture() {
   const { customer, admin: adminRouter, service } = require('../loans/routes').build({clock:()=>now,
     mail:async (...m)=>{inbox.push(m);return {success:true}}});
   const app = express();
+  app.use('/api/loans/access',require('../loans/access').ingress());
   app.use(express.json());
   app.use('/api/loans', customer);
   app.use('/api/admin/loans', adminProtect, adminRouter);
   const server = app.listen(0,'127.0.0.1');
   await once(server,'listening');
   const url = 'http://127.0.0.1:'+server.address().port;
-  async function call(path, body, token = tokens[0]) {
+  async function call(path, body, token = tokens[0],pass) {
     const multipart = body instanceof FormData;
     const r = await fetch(url+'/api/'+path, {method:body?'POST':'GET',headers:{
-      ...(token?{authorization:'Bearer '+token}:{}), ...(!multipart?{'content-type':'application/json'}:{})},
+      ...(token?{authorization:'Bearer '+token}:{}), ...(pass?{'X-Loan-Access':pass}:{}),
+      ...(!multipart?{'content-type':'application/json'}:{})},
       body:multipart?body:JSON.stringify(body)});
     if (!r.headers.get('content-type')?.includes('json')) return { status:r.status, bytes:Buffer.from(await r.arrayBuffer()) };
     const { data, message } = await r.json();
     return { status:r.status, data, message };
   }
   const image = await require('sharp')({create:{width:240,height:100,channels:3,background:'red'}}).png().toBuffer();
-  const close = async () => {server.close();await sequelize.close()};
+  const close = async () => {
+    server.close();
+    if (require.main !== module) await sequelize.close();
+  };
   return { url, users, tokens, reviewer, accounts, Loan, Ledger, File, inbox, call, image, service,
     advance: ms => now+=ms, clock:()=>now, close };
 }
 module.exports = { fixture };
+if (require.main === module && process.env.RUN_LOAN_MYSQL_TEST === 'disposable') {
+  require('node:test').after(() => require('../models').sequelize.close());
+}
 
 if (require.main === module) test('isolated loan API from customer profile to signed contract, posting, EMI and verified chat',
   { skip:process.env.RUN_LOAN_MYSQL_TEST !== 'disposable' }, async t=>{
@@ -130,7 +139,7 @@ if (require.main === module) test('isolated loan API from customer profile to si
     assert.ok(!JSON.stringify(chat).includes('example.invalid'));
     const { answer, choice } = require('../../channel/bankingMenu');
     const summaryText = answer(choice('loan summary'),chat,false,'loan summary');
-    assert.match(summaryText,/Separate USD test ledger/);
+    assert.match(summaryText,/Loan simulation/);
     assert.ok(summaryText.includes(chat.loans[0].ref));
     assert.ok(summaryText.includes(chat.loans[0].last));
     assert.ok(summaryText.includes(chat.loans[0].next));
@@ -149,4 +158,132 @@ if (require.main === module) test('isolated loan API from customer profile to si
     assert.equal((await ok(call(base))).status,'closed');
     assert.equal((await ok(call('loans'))).balance,0);
     assert.equal(Number((await accounts[0].reload()).balance),250.05);
+  });
+
+const waitForMail = async (box,n) => {
+  for(let i=0;i<150 && box.length<n;i++) await new Promise(r=>setTimeout(r,10));
+  assert.equal(box.length,n);
+  return box[n-1][4];
+};
+
+if (require.main === module) test('number-first application discloses data only after one-time proof and never issues a bank session',
+  { skip:process.env.RUN_LOAN_MYSQL_TEST !== 'disposable' },async t=>{
+    const f=await fixture();
+    t.after(f.close);
+    const { inbox,accounts,call,Loan,File,image }=f;
+    const { Session }=require('../models');
+    const sessions=await Session.count();
+    const accountNumber=accounts[0].account_number;
+    const guest=(action,body,pass)=>call('loans/access/'+action,body,null,pass);
+    const good=async p=>{const r=await p;assert.equal(r.status,200,r.message);return r.data};
+    assert.equal((await guest('start',{accountNumber:'abc'})).status,422);
+    const unknown=await good(guest('start',{accountNumber:'1111111111118888'}));
+    const {ticket}=await good(guest('start',{accountNumber}));
+    assert.deepEqual(Object.keys(unknown),['ticket']);
+    assert.equal(ticket.length,unknown.ticket.length);
+    assert.notEqual(unknown.ticket,ticket);
+    const code=await waitForMail(inbox,1);
+    assert.equal(inbox[0][0],f.users[0].email);
+    const bad=await guest('verify',{ticket,code:'000000'});
+    const missing=await guest('verify',{ticket:unknown.ticket,code});
+    assert.equal(bad.status,400);
+    assert.equal(missing.status,400);
+    assert.equal(missing.message,bad.message);
+    const duplicate=await Promise.all([guest('verify',{ticket,code}),guest('verify',{ticket,code})]);
+    assert.deepEqual(duplicate.map(r=>r.status).sort(),[200,400]);
+    const {pass,profile}=duplicate.find(r=>r.status===200).data;
+    assert.equal(profile.name,'Isha Example');
+    assert.equal(profile.fatherName,'Parent One');
+    assert.equal(profile.motherName,'Parent Two');
+    assert.equal(profile.panMasked,'••••••234X');
+    assert.match(profile.address,/Bengaluru/);
+    assert.doesNotMatch(JSON.stringify(profile),/TESTP1234X|1111111111111111/);
+    assert.equal((await call('loans',undefined,null,pass)).status,401);
+    assert.equal((await call('admin/loans',undefined,null,pass)).status,401);
+    const cat=await good(call('loans/catalog',undefined,null));
+    const upload=number=>{
+      const form=new FormData();
+      form.set('form',JSON.stringify({accountNumber:number,product:'personal',amount:'15000',months:36,
+        employer:'Example works',purpose:'Home repairs',income:'2000',commitments:'0',residence:'India',
+        work:'Salaried',incomeCurrency:'USD',accepted:cat.version,policy:cat.policy,fatherName:'Ignored',panMasked:'Ignored'}));
+      for(const kind of ['incomeProof','statement'])form.set(kind,new Blob([image],{type:'image/png'}),'input.png');
+      return form;
+    };
+    assert.equal((await guest('submit',upload(accountNumber),ticket)).status,403);
+    assert.equal((await guest('submit',upload(accounts[1].account_number),pass)).status,403);
+    assert.equal(await File.count(),0);
+    const result=await good(guest('submit',upload(accountNumber),pass));
+    assert.equal((await guest('submit',upload(accountNumber),pass)).status,403);
+    assert.equal((await Loan.findByPk(result.id)).status,'verifying');
+    assert.equal((await guest('resend',{},pass)).status,429);
+    const second=await waitForMail(inbox,2);
+    if (second!==code) assert.equal((await guest('confirm',{code},pass)).status,400);
+    await good(guest('confirm',{code:second},pass));
+    assert.equal((await Loan.findByPk(result.id)).status,'submitted');
+    const registered=await good(call('admin/loans/'+result.id,undefined,f.reviewer));
+    assert.equal(registered.form.profile.fatherName,profile.fatherName);
+    assert.equal(registered.form.profile.panMasked,profile.panMasked);
+    assert.doesNotMatch(JSON.stringify(registered),/TESTP1234X/);
+    assert.equal((await guest('confirm',{code:second},pass)).status,403);
+    assert.equal(await Session.count(),sessions);
+    f.advance(16*60000);
+    assert.equal((await guest('resend',{},pass)).status,403);
+  });
+
+if (require.main === module) test('public intake limits lookups, code guesses and replays across verification changes',
+  { skip:process.env.RUN_LOAN_MYSQL_TEST !== 'disposable' },async t=>{
+    const f=await fixture();
+    t.after(f.close);
+    const { inbox,accounts,call,users,advance }=f;
+    const number=accounts[0].account_number;
+    const start=()=>call('loans/access/start',{accountNumber:number},null);
+    const verify=(ticket,code)=>call('loans/access/verify',{ticket,code},null);
+    const ticket=(await start()).data.ticket;
+    const code=await waitForMail(inbox,1);
+    assert.equal((await start()).status,200);
+    for(let i=0;i<5;i++)assert.equal((await verify(ticket,'000000')).status,400);
+    assert.equal((await verify(ticket,code)).status,400);
+    assert.equal(inbox.length,1);
+    advance(61000);
+    const expired=(await start()).data.ticket;
+    const code2=await waitForMail(inbox,2);
+    advance(301000);
+    assert.equal((await verify(expired,code2)).status,400);
+    const changed=(await start()).data.ticket;
+    const code3=await waitForMail(inbox,3);
+    await users[0].update({email:'other@example.invalid'});
+    assert.equal((await verify(changed,code3)).status,400);
+    advance(61000);
+    assert.equal((await start()).status,200);
+    assert.equal((await start()).status,429);
+    await new Promise(resolve=>setTimeout(resolve,75));
+    assert.equal(inbox.length,3);
+  });
+
+if (require.main === module) test('public form rejects oversized input and invalid uploads before file handling, and rechecks account status',
+  { skip:process.env.RUN_LOAN_MYSQL_TEST !== 'disposable' },async t=>{
+    const f=await fixture();
+    t.after(f.close);
+    const guest=(action,body,pass)=>f.call('loans/access/'+action,body,null,pass);
+    assert.equal((await guest('start',{accountNumber:'1'.repeat(2049)})).status,413);
+    assert.equal((await guest('submit',{})).status,415);
+    const body=new FormData();
+    body.set('form','{}');
+    assert.equal((await guest('submit',body)).status,403);
+    assert.equal((await guest('submit',body,'0'.repeat(112))).status,403);
+    const accountNumber=f.accounts[0].account_number;
+    const {ticket}=(await guest('start',{accountNumber})).data;
+    const code=await waitForMail(f.inbox,1);
+    await f.users[0].update({locked_until:new Date(f.clock()+60000)});
+    const locked=await guest('verify',{ticket,code});
+    assert.equal(locked.status,400);
+    assert.equal(locked.data?.profile,undefined);
+    f.advance(61000);
+    const fresh=(await guest('start',{accountNumber})).data;
+    const verified=await guest('verify',{ticket:fresh.ticket,code:await waitForMail(f.inbox,2)});
+    assert.equal(verified.status,200);
+    f.advance(20*60000);
+    assert.equal((await guest('submit',body,verified.data.pass)).status,403);
+    assert.equal(await f.File.count(),0);
+    assert.equal(await f.Loan.count(),0);
   });

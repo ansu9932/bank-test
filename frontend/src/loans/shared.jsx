@@ -10,8 +10,9 @@ export const moment = value => value ? day(value) + ' · ' + new Date(value).toL
 export const labels = { verifying:'Confirm application',submitted:'Under review',approved:'Agreement ready',signing:'Confirm signature',scheduled:'Credit scheduled',active:'Active',closed:'Repaid',declined:'Declined',cancelled:'Cancelled',held:'Credit on hold' };
 export const errText = e => e.response?.data?.message || 'Unable to load this information. Please try again.';
 export async function get(path) { return (await api.get(path)).data.data; }
-export async function post(path,data = {}) {
+export async function post(path,data = {},pass) {
   const config = data instanceof FormData ? { headers:{ 'Content-Type':'multipart/form-data' }, timeout:90000 } : {};
+  if (pass) config.headers = { ...config.headers, 'X-Loan-Access':pass };
   return (await api.post(path,data,config)).data.data;
 }
 export function useData(path, interval) {
@@ -39,7 +40,7 @@ export function useTask() {
     try { await fn(); } catch (err) { setError(errText(err)); }
     finally { lock.current = false; setBusy(false); }
   }
-  return {run,error,busy};
+  return {run,error,busy,clear:()=>setError('')};
 }
 export function Enter({children, className=''}) {
   const ref = useRef(null);
@@ -55,8 +56,9 @@ export function Notice({error,busy,children}) {
   if(busy) return <p className="ln-row" role="status"><LoaderCircle className="ln-wheel" size={18}/>Please wait…</p>;
   return children || null;
 }
-export function LedgerNote() {
-  return <p className="ln-note"><strong>Separate USD test ledger</strong> · No real funds or debt. Use sample files only. Never upload a real signature or ID.</p>;
+export function LoanHeading({children}) {
+  return <div className="ln-heading"><h1>{children}</h1>
+    <p><strong>Loan simulation</strong> · No money is lent or owed.</p></div>;
 }
 export function Modal({title,close,children}) {
   const ref=useRef(null);
@@ -68,6 +70,13 @@ export function Modal({title,close,children}) {
 }
 export function Facts({items}) {
   return <dl className="ln-facts">{items.map(([key,value])=><div key={key}><dt>{key}</dt><dd className={String(value).length>20?'ln-long':''}>{value ?? '—'}</dd></div>)}</dl>;
+}
+export function ProfileFacts({profile:p, customerRef}) {
+  return <Facts items={[['Applicant',p.name],['Account','•••• '+p.ending],
+    ...(customerRef?[['Customer',customerRef]]:[]),['Date of birth',day(p.birth)],
+    ['PAN',p.panMasked||'Not on file'],['Father’s name',p.fatherName||'Not on file'],
+    ['Mother’s name',p.motherName||'Not on file'],['Registered email',p.email],['Mobile',p.phone],
+    ['Address',p.address],['State',p.state],['Occupation',p.occupation||'Not on file']]}/>;
 }
 export function Clauses({terms,expanded=false}) {
   return <details className="ln-terms" open={expanded}><summary>Terms and conditions · {terms.version}</summary>
@@ -108,8 +117,8 @@ export function Schedule({loan:l}) {
         </table>
       </div>
     </details>
-    {!!l.activity?.length && <details className="ln-terms"><summary>Ledger activity · {l.activity.length}</summary>
-      {l.activity.map((e,i)=><p key={i}>{moment(e.at)} · {e.kind} · {money(e.fee || e.amount)} {e.n ? ' · EMI '+e.n:''}</p>)}
+    {!!l.activity?.length && <details className="ln-terms"><summary>Loan activity · {l.activity.length}</summary>
+      {l.activity.map((e,i)=><p key={i}>{moment(e.at)} · {e.kind==='test_funding'?'Simulated top-up':e.kind} · {money(e.fee || e.amount)} {e.n ? ' · EMI '+e.n:''}</p>)}
     </details>}
   </div>;
 }
@@ -127,8 +136,8 @@ export function ApplicationDetails({loan:l,admin=false}) {
   });
   return <details open={admin && l.status==='submitted'} className="ln-terms">
     <summary>Application and documents</summary>
-    <Facts items={[['Name',p.name],['Birth date',day(p.birth)],['Account','•••• '+p.ending],['Customer',l.form.customerRef],['Address',p.address],['Registered email',p.email],
-      ...Object.entries(l.form.fields).map(([k,v])=>[fieldNames[k]||k,asMoney.has(k)?money(v):v])]} />
+    <ProfileFacts profile={p} customerRef={l.form.customerRef}/>
+    <Facts items={Object.entries(l.form.fields).map(([k,v])=>[fieldNames[k]||k,asMoney.has(k)?money(v):v])} />
     {l.files.filter(f=>f.kind!=='signature'||l.signedAt).map(f=><button className="ln-file" type="button" key={f.kind} disabled={busy} onClick={()=>download(f)}><ArrowDownToLine size={16}/>{f.label}</button>)}
     <Notice busy={busy} error={error}/>
     {l.signedAt && <p className="ln-row"><CircleCheck size={16}/>Confirmed {moment(l.signedAt)}</p>}
@@ -136,7 +145,7 @@ export function ApplicationDetails({loan:l,admin=false}) {
 }
 export function Contract({loan:l}) {
   const download = () => {
-    const lines=['USD TEST LEDGER · No funds or real debt',l.label+' loan · '+l.reference,l.form.profile.name+' · account ending '+l.form.profile.ending,
+    const lines=['LOAN SIMULATION · No money is lent or owed.',l.label+' loan · '+l.reference,l.form.profile.name+' · account ending '+l.form.profile.ending,
       money(l.amount)+' at '+l.bps/100+'% fixed for '+l.months+' months', 'APR estimate '+l.offer.apr+'% · Total '+money(l.offer.total)+' · Interest '+money(l.offer.interest),
       'Application '+moment(l.applicationAt)+' · Signed '+moment(l.signedAt),'Initial automatic debit '+(l.initialAutomatic?'yes':'no'),
       'Agreement reference '+l.acceptanceHash, 'Signature digest '+l.files.find(f=>f.kind==='signature')?.checksum,

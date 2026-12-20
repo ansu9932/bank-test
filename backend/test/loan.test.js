@@ -91,3 +91,12 @@ test('tampered evidence, wrong file association and mislabeled uploads fail clos
   await assert.rejects(prepare([file],[['signature','Signature']]));
   await assert.rejects(prepare([{...file,mimetype:'application/pdf'}],[['signature','Signature']]));
 });
+
+test('loan agreements keep signing, cancellation and simulation terms on the wire',()=>{
+  const clauses=JSON.parse(JSON.stringify(require('../loans/policy').clauses));
+  assert.ok(clauses.every(c=>Array.isArray(c)&&c.length===2&&c.every(Boolean)));
+  const byHeading=Object.fromEntries(clauses);
+  assert.match(byHeading.Scope,/loan simulation/);
+  assert.match(byHeading['Signing and settlement'],/12 minutes/);
+  assert.match(byHeading['Cancellation and early repayment'],/14 calendar days/);
+});

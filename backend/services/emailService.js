@@ -231,13 +231,13 @@ const escapeHtml = (input) => String(input == null ? '' : input)
 
 const sendLoanEmail = async (email, reference, title, message, code) => {
   const url = siteUrl + '/dashboard/loans';
-  const disclaimer = 'Separate USD test ledger. No funds move in your bank account. Never send a code or payment to another person.';
+  const disclaimer = 'Loan simulation only. No money is lent or owed. Never send a code or payment to another person.';
   const html = baseTemplate(bodyShell(
     badge('Loans · ' + escapeHtml(reference)) + heading(escapeHtml(title)) + para(escapeHtml(message)) +
     (code ? infoBox(hl(escapeHtml(code)) + '<br>Expires in 5 minutes') : button('Open my loans', url)) +
     para(disclaimer)
   ));
-  return sendEmail({ to: email, subject: 'USD test ledger · ' + title, sensitive: true, html,
+  return sendEmail({ to: email, subject: 'Loan simulation · ' + title, sensitive: true, html,
     text: [reference, title, message, code ? code + ' (expires in 5 minutes)' : url, disclaimer].join('\n\n') });
 };
 

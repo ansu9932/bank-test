@@ -106,8 +106,10 @@ app.use(cors({
   // on its review request, and a preflight that doesn't allow the header makes
   // the browser hard-block the call as a CORS error (seen as "invalid or
   // expired link" even though the token was never checked).
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Admin-Time', 'X-Admin-Signature', 'X-Admin-Files', 'X-Registration-Token', 'X-Chat-Token', 'Cache-Control', 'Pragma'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Admin-Time', 'X-Admin-Signature', 'X-Admin-Files', 'X-Registration-Token', 'X-Chat-Token', 'X-Loan-Access', 'Cache-Control', 'Pragma'],
 }));
+
+app.use('/api/loans/access', require('./loans/access').ingress());
 
 // ─── Body Parsing ─────────────────────────────────────────────────────────────
 // `verify` captures the EXACT raw bytes of every JSON request into req.rawBody.

@@ -54,8 +54,8 @@ function instructions(hi) {
   return [hi ? '*अपना ईमेल देखें*' : '*Check your email*',
     hi ? 'पंजीकृत ईमेल पर मिला पूरा CHAT- कोड 5 मिनट के अंदर इसी चैट में भेजें।' :
       'Reply here within 5 minutes with the full code starting with CHAT- from your registered email.',
-    '', hi ? 'पुष्टि के बाद आप अपना नाम, बैलेंस, हाल के लेनदेन और परीक्षण ऋण का सारांश देख सकते हैं। लिंक की गई सेवा इन जवाबों को पढ़ सकती है। 20 मिनट की निष्क्रियता या STOP के बाद फिर से पुष्टि के लिए HI भेजें।' :
-      'Once verified, you can see your first name, balance, recent activity and test loan summaries. The linked service can read these replies. After 20 minutes of inactivity or STOP, send HI to verify again.',
+    '', hi ? 'पुष्टि के बाद आप अपना नाम, बैलेंस, हाल के लेनदेन और ऋण सिमुलेशन का सारांश देख सकते हैं। लिंक की गई सेवा इन जवाबों को पढ़ सकती है। 20 मिनट की निष्क्रियता या STOP के बाद फिर से पुष्टि के लिए HI भेजें।' :
+      'Once verified, you can see your first name, balance, recent activity and loan simulations. The linked service can read these replies. After 20 minutes of inactivity or STOP, send HI to verify again.',
     '', hi ? 'लॉगिन या भुगतान ओटीपी, पिन या पासवर्ड कभी न भेजें।' :
       'Never send a login or payment OTP, PIN or password.',
     hi ? '60 सेकंड बाद RESEND · 9 सहायता · ENGLISH · STOP' : 'RESEND after 60 seconds · 9 for help · HINDI · STOP'].join('\n');
@@ -88,7 +88,8 @@ function answer(n, d, hi, word) {
     case 16: {
       if (d.unavailable) return out[0] + '\n' + t('Loan summaries are unavailable.', 'ऋण सारांश उपलब्ध नहीं है।') + '\n' + footer;
       if (!d.loans?.length) return out[0] + '\n' + t('No funded or scheduled loans.', 'कोई ऋण नहीं मिला।') + '\n' + footer;
-      out.push(t('Separate USD test ledger', 'अलग USD परीक्षण खाता') + ' · ' + d.count);
+      out.push(t('Loan simulation · No money is lent or owed.', 'ऋण सिमुलेशन · कोई पैसा उधार नहीं दिया गया है और कोई देनदारी नहीं है।'),
+        t('Loans', 'ऋण') + ' · ' + d.count);
       const cash = amount => money(amount / 100);
       for (const l of d.loans) {
         const status = l.status === 'closed' ? t('Closed','बंद') : l.status === 'scheduled' ? t('Scheduled','निर्धारित') : t('Active','सक्रिय');

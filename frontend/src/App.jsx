@@ -146,6 +146,7 @@ export default function App() {
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/cards" element={<CardsPublicPage />} />
           <Route path="/loans" element={<LoansPage />} />
+          <Route path="/loans/apply" element={<LoansPage apply />} />
           <Route path="/investments" element={<InvestmentsPage />} />
           <Route path="/payments" element={<PaymentsPage />} />
           <Route path="/about" element={<AboutPage />} />

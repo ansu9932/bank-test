@@ -30,13 +30,13 @@ const QUICK = [
 
 export default function Footer() {
   const year = new Date().getFullYear();
-  const loanPage = useMatch('/loans');
+  const loanPage = useMatch('/loans/*');
   if (loanPage) {
     return (
       <footer className="ln ln-footer">
         <div>
           <strong>Alister Bank · Loan planner</strong>
-          <p>These examples use a separate USD test ledger. No money is lent or collected. Use sample documents and a sample signature only.</p>
+          <p>Questions about your application? Contact Support with your reference number.</p>
         </div>
         <nav aria-label="Loan resources">
           <Link to="/dashboard/loans">My applications</Link>
