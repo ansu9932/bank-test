@@ -26,7 +26,6 @@ import api from '../../services/api';
 import { fetchAccount } from '../../store/slices/accountSlice';
 import { fetchNotifications, markAllRead } from '../../store/slices/notificationSlice';
 import { format, formatDistanceToNow, isValid } from 'date-fns';
-import { money as loanMoney, useData } from '../../loans/shared';
 
 
 // ─── Safe date helper ─────────────────────────────────────────────────────────
@@ -383,7 +382,7 @@ function TransactionRow({ tx, index }) {
  * Redux, causing every subscriber of state.account to re-render — including
  * components that called format(new Date(tx.created_at)) without guards.
  */
-function InlineAccountCard({ account, user, loanBalance }) {
+function InlineAccountCard({ account, user }) {
   // ── LOCAL state only — never touches Redux ──────────────────────────────
   const [showBalance, setShowBalance] = useState(false);
 
@@ -506,18 +505,6 @@ function InlineAccountCard({ account, user, loanBalance }) {
             </button>
           </div>
         </div>
-
-        {loanBalance != null && (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-white/20 pt-3">
-            <div>
-              <p className="text-white/70 text-xs">Test loan balance</p>
-              <p className="font-semibold text-white tabular-nums">{showBalance ? loanMoney(loanBalance) : '$ ••••••'}</p>
-            </div>
-            <Link to="/dashboard/transactions" className="inline-flex min-h-10 items-center gap-1 text-sm text-white underline underline-offset-4">
-              View loan credits <RiArrowRightLine aria-hidden="true" />
-            </Link>
-          </div>
-        )}
 
         {/* Row 3 — account number + SWIFT */}
         <div className="flex items-end justify-between">
@@ -865,7 +852,6 @@ export default function DashboardPage() {
   const { transactions, loading: txLoading }       = useSelector((s) => s.transaction);
   const { user }                                   = useSelector((s) => s.auth);
   const { notifications, unreadCount }             = useSelector((s) => s.notification);
-  const { value: loanCredits, reload: refreshLoanCredits } = useData('/loans/credits');
 
   // ── Initial data fetch ───────────────────────────────────────────────────
   useEffect(() => {
@@ -967,7 +953,6 @@ export default function DashboardPage() {
             onClick={() => {
               dispatch(fetchAccount());
               dispatch(fetchTransactions({ limit: 50, page: 1 }));
-              refreshLoanCredits();
             }}
             className="p-2 rounded-xl hover:bg-white/[0.05] text-slate-400 hover:text-white transition-colors flex-shrink-0"
             aria-label="Refresh dashboard"
@@ -985,8 +970,7 @@ export default function DashboardPage() {
           <div className="xl:col-span-2 min-w-0 space-y-5">
 
             {/* Visa savings card */}
-            <InlineAccountCard account={account} user={user}
-              loanBalance={loanCredits?.credits.length ? loanCredits.testBalance : null} />
+            <InlineAccountCard account={account} user={user} />
 
             {/* Stats row */}
             <div className="grid grid-cols-3 gap-3">

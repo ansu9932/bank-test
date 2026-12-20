@@ -7,7 +7,7 @@ const { createAuditLog } = require('../middleware/auditLogger');
 const { success, error } = require('../utils/apiResponse');
 const { products, common, clauses, application, version, check } = require('./policy');
 const { enabled, permitted, receive, prepare, open, digest } = require('./vault');
-const { makeService, serialize, balanceOf, loanCredits, policyHash } = require('./service');
+const { makeService, serialize, balanceOf, policyHash } = require('./service');
 const { Loan, File } = require('./models');
 const { DAY } = require('./schedule');
 const { createAccess } = require('./access');
@@ -34,11 +34,6 @@ function build({ clock = Date.now, mail } = {}) {
     next();
   };
   customer.get('/catalog', (req, res) => success(res, { products, common, clauses, version, policy: policyHash, enabled: enabled() }));
-  customer.get('/credits', protect, route(async (req, res) => {
-    res.set('Cache-Control', 'private, no-store');
-    if (req.user.account_status !== 'active' || !permitted(req.user)) return { testBalance: 0, credits: [] };
-    return loanCredits(req.user.id);
-  }));
   // Only the application flow accepts a loan pass. No customer session is
   // created and servicer, document, agreement and admin routes stay protected.
   const guest = express.Router();

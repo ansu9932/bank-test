@@ -169,7 +169,7 @@ export default function Apply({guest=false}){
   },[guest,owner,duration]);
   return <div className={'ln ln-stack'+(guest?' ln-public ln-apply':'')+([0,3,4].includes(step)?' ln-entry':'')}>
     <Link className="ln-link" to={guest?'/loans':'/dashboard/loans'}><ArrowLeft size={16}/>{guest?'Loan planner':'My loans'}</Link>
-    {guest ? <LoanHeading>Apply for a loan</LoanHeading> : <h1>Apply for a loan</h1>}
+    <LoanHeading>Apply for a loan</LoanHeading>
     {step<4&&<ol className="ln-steps">{['Account','Loan details','Documents','Email code'].map((name,i)=>
       <li key={name} aria-current={i===step?'step':undefined} className={i<=step?'ln-on':''}>{i<step?<CircleCheck size={16}/>:i+1} <span>{name}</span></li>)}</ol>}
     {expired&&<p role="status">Your session expired. Please verify your account again.</p>}

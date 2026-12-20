@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSelector, useDispatch } from 'react-redux';
 import {
@@ -10,7 +9,6 @@ import {
 import { fetchTransactions } from '../../store/slices/transactionSlice';
 import { safeFormat, safeCurrency } from '../../utils/dateHelpers';
 import { downloadReceipt } from '../../utils/downloadReceipt';
-import { moment, money, useData } from '../../loans/shared';
 
 const modeColor = { NEFT: 'badge-info', RTGS: 'badge-brand', IMPS: 'badge-warning', INTERNAL: 'badge-success', SALARY: 'badge-success', INTEREST: 'badge-info', SYSTEM: 'badge-info', CHARGE: 'badge-danger' };
 
@@ -21,7 +19,6 @@ export default function TransactionsPage() {
   const [page, setPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
   const [selectedTx, setSelectedTx] = useState(null); // transaction detail modal
-  const { value: loanCredits, reload: refreshLoanCredits } = useData('/loans/credits');
 
   useEffect(() => {
     dispatch(fetchTransactions({ ...filters, page, limit: 25 }));
@@ -43,38 +40,13 @@ export default function TransactionsPage() {
           <p className="text-dark-300 text-sm mt-0.5">Complete history of all account transactions</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => {
-            dispatch(fetchTransactions({ ...filters, page, limit: 25 }));
-            refreshLoanCredits();
-          }} className="btn-ghost" aria-label="Refresh transactions"><RiRefreshLine /></button>
+          <button onClick={() => dispatch(fetchTransactions({ ...filters, page, limit: 25 }))}
+            className="btn-ghost"><RiRefreshLine /></button>
           <button onClick={downloadStatement} className="btn-secondary text-sm">
             <RiDownloadLine /> Statement PDF
           </button>
         </div>
       </div>
-
-      {loanCredits?.credits.length > 0 && (
-        <section className="glass-card overflow-hidden" aria-labelledby="loan-credits-heading">
-          <div className="border-b border-white/[0.05] px-5 py-4">
-            <h2 id="loan-credits-heading" className="font-semibold text-white">Recent loan credits</h2>
-            <p className="mt-0.5 text-sm text-dark-300">Test ledger entries</p>
-          </div>
-          <ul>
-            {loanCredits.credits.map(credit => (
-              <li key={credit.id} className="border-b border-white/[0.04] last:border-0">
-                <Link to="/dashboard/loans" state={{ id: credit.loanId }}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3 hover:bg-white/[0.03]">
-                  <div>
-                    <p className="font-medium text-white">Loan credit · {credit.reference}</p>
-                    <p className="text-xs text-dark-300">{moment(credit.postedAt)}</p>
-                  </div>
-                  <span className="font-semibold tabular-nums text-white">+{money(credit.amount)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {/* Search + Filters */}
       <div className="glass-card p-4 space-y-3">

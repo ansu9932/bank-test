@@ -1,18 +1,18 @@
 import React,{useState} from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, RefreshCw, Plus } from 'lucide-react';
-import { useData, useTask, post, money, day, moment, Enter, Notice, Facts, ApplicationDetails, Contract, Modal, labels } from './shared';
+import { useData, useTask, post, money, day, moment, Enter, Notice, LoanHeading, Facts, ApplicationDetails, Contract, Modal, labels } from './shared';
 import Apply from './Apply';
 import './loans.css';
 
 function List({open}){
   const {value,error,reload}=useData('/loans');
   return <div className="ln-stack">
-    <div className="ln-between"><h1>My loans</h1><button className="ln-quiet" aria-label="Refresh loans" onClick={reload}><RefreshCw size={18}/></button></div>
+    <div className="ln-between"><LoanHeading>My loans</LoanHeading><button className="ln-quiet" aria-label="Refresh loans" onClick={reload}><RefreshCw size={18}/></button></div>
     <Notice error={error} busy={!value}/>
     {value && <>
       <div className="ln-panel ln-stack">
-        <div className="ln-between"><div><span>Test loan balance (USD)</span><div className="ln-big">{money(value.balance)}</div></div>
+        <div className="ln-between"><div><span>Simulated balance (USD)</span><div className="ln-big">{money(value.balance)}</div></div>
         <Link className="ln-primary" to="/dashboard/loans/apply"><Plus size={16}/>Apply for a loan</Link></div>
         <Facts items={[['Principal outstanding',money(value.items.reduce((s,l)=>s+l.summary.outstanding,0))],['Total due',money(value.items.reduce((s,l)=>s+l.summary.totalDue,0))],
           ['Active loans',value.items.filter(l=>l.status==='active').length],['Overdue',money(value.items.reduce((s,l)=>s+l.summary.overdue,0))]]}/>
