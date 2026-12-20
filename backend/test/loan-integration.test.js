@@ -139,7 +139,7 @@ if (require.main === module) test('isolated loan API from customer profile to si
     assert.ok(!JSON.stringify(chat).includes('example.invalid'));
     const { answer, choice } = require('../../channel/bankingMenu');
     const summaryText = answer(choice('loan summary'),chat,false,'loan summary');
-    assert.match(summaryText,/Loan simulation/);
+    assert.match(summaryText,/Demo loans/);
     assert.ok(summaryText.includes(chat.loans[0].ref));
     assert.ok(summaryText.includes(chat.loans[0].last));
     assert.ok(summaryText.includes(chat.loans[0].next));
