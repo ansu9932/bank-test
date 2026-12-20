@@ -83,7 +83,7 @@ function Detail({id,back,delivery}){
       <button className="ln-quiet" onClick={reload}><RefreshCw size={16}/>Refresh</button></div>
     <Notice error={error} busy={!l}/>
     {l && <Enter key={l.status} className="ln-stack">
-      <div className="ln-between"><LoanHeading>{l.label} loan</LoanHeading><span className="ln-status">{labels[l.status]}</span></div>
+      <div className="ln-between"><h1>{l.label} loan · Demo</h1><span className="ln-status">{labels[l.status]}</span></div>
       <section className="ln-panel ln-stack">
         <div className="ln-between"><div><span>{l.reference}</span><div className="ln-big">{money(l.amount)}</div></div><strong>{l.bps/100}% fixed · {l.months} months</strong></div>
         {l.status==='submitted'&&<p role="status">Application submitted successfully. You’ll receive a decision at your registered email.</p>}

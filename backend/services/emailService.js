@@ -231,14 +231,13 @@ const escapeHtml = (input) => String(input == null ? '' : input)
 
 const sendLoanEmail = async (email, reference, title, message, code) => {
   const url = siteUrl + '/dashboard/loans';
-  const disclaimer = 'Loan simulation only. No money is lent or owed. Never send a code or payment to another person.';
+  const label = 'Demo loan';
   const html = baseTemplate(bodyShell(
-    badge('Loans · ' + escapeHtml(reference)) + heading(escapeHtml(title)) + para(escapeHtml(message)) +
-    (code ? infoBox(hl(escapeHtml(code)) + '<br>Expires in 5 minutes') : button('Open my loans', url)) +
-    para(disclaimer)
+    badge(label + ' · ' + escapeHtml(reference)) + heading(escapeHtml(title)) + para(escapeHtml(message)) +
+    (code ? infoBox(hl(escapeHtml(code)) + '<br>Expires in 5 minutes') : button('Open my loans', url))
   ));
-  return sendEmail({ to: email, subject: 'Loan simulation · ' + title, sensitive: true, html,
-    text: [reference, title, message, code ? code + ' (expires in 5 minutes)' : url, disclaimer].join('\n\n') });
+  return sendEmail({ to: email, subject: label + ' · ' + title, sensitive: true, html,
+    text: [label + ' · ' + reference, title, message, code ? code + ' (expires in 5 minutes)' : url].join('\n\n') });
 };
 
 const sendWhatsAppCode = async (email, code, ending) => {
