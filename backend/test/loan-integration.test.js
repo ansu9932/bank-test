@@ -124,6 +124,8 @@ if (require.main === module) test('isolated loan API from customer profile to si
     await ok(call(base+'/confirm',{code:second}));
     const scheduledMail = inbox.find(([, , title]) => title === 'Agreement confirmed');
     assert.match(scheduledMail?.[3], /The credit normally appears in the test ledger/);
+    assert.deepEqual(await ok(call('loans/credits')), { testBalance: 0, credits: [] });
+    assert.equal((await call('loans/credits', undefined, null)).status, 401);
     f.advance(719999);
     await service.tick();
     assert.equal(await Ledger.count(),0);
@@ -134,10 +136,20 @@ if (require.main === module) test('isolated loan API from customer profile to si
     assert.match(postedMail?.[3], /The test ledger shows/);
     assert.equal((await ok(call('loans'))).balance,1000000);
     const row = await ok(call(base));
+    const snapshot = await ok(call('loans/credits'));
+    assert.equal(snapshot.testBalance, 1000000);
+    assert.equal(snapshot.credits.length, 1);
+    assert.equal(snapshot.credits[0].reference, row.reference);
+    assert.equal(snapshot.credits[0].amount, 1000000);
+    assert.equal(Math.floor(Date.parse(snapshot.credits[0].postedAt) / 1000), Math.floor(row.fundedAt / 1000));
+    assert.deepEqual(await ok(call('loans/credits', undefined, tokens[1])), { testBalance: 0, credits: [] });
     const { instant }=require('../loans/schedule');
     f.advance(instant(row.summary.nextDate,10)-f.clock());
     await Promise.all([service.tick(),service.tick()]);
     assert.equal(await Ledger.count(),2);
+    const afterPayment = await ok(call('loans/credits'));
+    assert.equal(afterPayment.testBalance, snapshot.testBalance - row.emi);
+    assert.deepEqual(afterPayment.credits, snapshot.credits);
     const chat=await require('../services/whatsappAccounts').details({user:f.users[0],account:accounts[0]},16,f.clock());
     assert.equal(chat.loans[0].lastAmount,row.emi);
     assert.ok(!JSON.stringify(chat).includes('example.invalid'));
@@ -161,7 +173,9 @@ if (require.main === module) test('isolated loan API from customer profile to si
     await ok(call(base+'/payoff',{n:summary.nextN,amount:summary.payoff}));
     assert.equal((await ok(call(base))).status,'closed');
     assert.equal((await ok(call('loans'))).balance,0);
-    assert.equal(Number((await accounts[0].reload()).balance),250.05);
+    const account = await accounts[0].reload();
+    assert.equal(Number(account.balance),250.05);
+    assert.equal(Number(account.available_balance),240.02);
   });
 
 const waitForMail = async (box,n) => {

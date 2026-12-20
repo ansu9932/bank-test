@@ -1,6 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
-const { Op } = require('sequelize');
+const { Op, Transaction } = require('sequelize');
 const { sequelize, Account, User, Notification, AuditLog } = require('../models');
 const { Loan, File, Ledger } = require('./models');
 const { check, clean, application, clauses, version, products } = require('./policy');
@@ -365,4 +365,25 @@ async function loanSummary(userId, now) {
       next: summary.nextDate, nextDue: summary.nextDue, returns: summary.returns };
   }) };
 }
-module.exports = { makeService, serialize, balanceOf, loanSummary, policyHash, identity, eligible };
+async function loanCredits(userId) {
+  return sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, async transaction => {
+    const entries = await Ledger.findAll({
+      where: { user_id: userId, kind: 'credit', loan_id: { [Op.ne]: null } },
+      attributes: ['id', 'loan_id', 'delta', 'posted_at'],
+      order: [['posted_at', 'DESC'], ['id', 'DESC']],
+      limit: 25,
+      transaction,
+    });
+    return {
+      testBalance: entries.length ? await balanceOf(userId, transaction) : 0,
+      credits: entries.map(entry => ({
+        id: entry.id,
+        loanId: entry.loan_id,
+        reference: ref(entry.loan_id),
+        amount: Number(entry.delta),
+        postedAt: entry.posted_at,
+      })),
+    };
+  });
+}
+module.exports = { makeService, serialize, balanceOf, loanSummary, loanCredits, policyHash, identity, eligible };
