@@ -15,5 +15,6 @@ Thumbs.db
 
 backend/.channel/
 backend/.channel-test.json
+backend/.loan-ledger.json
 channel/.secrets/
 channel/.state/

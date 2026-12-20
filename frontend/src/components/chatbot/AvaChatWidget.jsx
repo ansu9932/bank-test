@@ -122,6 +122,7 @@ export default function AvaChatWidget() {
   // Hidden on admin routes and all auth/onboarding pages (login, open account,
   // forgot/reset password, KYC, account setup, deposit activation).
   const HIDDEN_PREFIXES = [
+    '/loans',
     '/admin',
     '/dashboard',
     '/login',

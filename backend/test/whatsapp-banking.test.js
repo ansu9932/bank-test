@@ -395,8 +395,8 @@ test('changing the linked phone drops prior contacts, pending codes and signed m
   assert.match(await send('balance'), /1,212/);
 });
 
-test('all 15 verified choices and aliases in both languages have bounded responses and calculators', () => {
-  assert.equal(labels.length, 15);
+test('all 16 verified choices and aliases in both languages have bounded responses and calculators', () => {
+  assert.equal(labels.length, 16);
   const data = { recent: [], credits: 300, debits: 30, spent: 1, received: 1, available: 30, balance: 30, limit: 1,
     pending: 0, status: 'pending', open: 0, rate: 4, payees: 2, type: 'current', twoFactor: false };
   for (const [i, names] of labels.entries()) {

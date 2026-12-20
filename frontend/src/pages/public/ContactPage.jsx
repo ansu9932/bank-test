@@ -23,7 +23,7 @@ const FAQS = [
   { q: 'How do I block my card?', a: 'Instantly block your card from NetBanking, the mobile app, or by calling our 24/7 helpline at 1800-200-0001.' },
   { q: 'What is the minimum balance?', a: 'Savings Account: $5,298 | Current Account: $10,598. A minimum opening deposit of $100,000 is required for all accounts.' },
   { q: 'How do I download my statement?', a: 'Go to Statements in NetBanking or the app, pick a date range and download as PDF or Excel — or schedule monthly email statements.' },
-  { q: 'How do I apply for a loan?', a: 'Visit the Loans page, use the EMI calculator and eligibility checker, then apply online with instant in-principle approval.' },
+  { q: 'How do I apply for a loan?', a: 'Choose a product under Loans. Sign in to your existing account, review the repayment terms and confirm your request by email. This uses a separate USD test ledger with no real funds.' },
 ];
 
 export default function ContactPage() {

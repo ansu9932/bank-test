@@ -26,6 +26,7 @@ const CUSTOMER_NAV_ITEMS = [
   { to: '/dashboard/deposit',      icon: RiSecurePaymentLine, label: 'Add Money',  end: false },
   { to: '/dashboard/transfer',     icon: RiSendPlaneLine, label: 'Transfer Money', end: false },
   { to: '/dashboard/cards',        icon: RiBankCard2Line, label: 'Cards',          end: false },
+  { to: '/dashboard/loans',        icon: RiBankLine, label: 'Loans', end: false },
   { to: '/dashboard/beneficiaries',icon: RiGroupLine,     label: 'Beneficiaries',  end: false },
   { to: '/dashboard/statement',    icon: RiFileTextLine,  label: 'Statement',      end: false },
   { to: '/dashboard/analytics',    icon: RiBarChartLine,  label: 'Analytics',      end: false },

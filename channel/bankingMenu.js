@@ -9,6 +9,7 @@ const labels = [
   ['Support and fraud reporting', 'सहायता और धोखाधड़ी की रिपोर्ट'], ['Sign-in security', 'लॉगिन सुरक्षा'],
   ['Saved payees', 'लाभार्थी'], ['Account type', 'खाते का प्रकार'], ['Cheque book status', 'चेक बुक की स्थिति'],
   ['Spending', 'खर्च'], ['Investment calculator', 'निवेश कैलकुलेटर'],
+  ['Loan summary', 'ऋण सारांश'],
 ];
 const statusLabels = {
   pending: ['Pending', 'लंबित'], processing: ['Processing', 'प्रक्रिया में'], success: ['Completed', 'सफल'],
@@ -22,6 +23,7 @@ function money(value) {
   return Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 function choice(word) {
+  if (['16','loan','loans','loan summary','my loans','loan status','loan details','emi due','ऋण सारांश','ऋण','लोन'].includes(word)) return 16;
   if (word === '0' || startWords.includes(word)) return 0;
   if (['balance check', 'check balance', 'balance enquiry', 'balance inquiry', 'my balance'].includes(word)) return 1;
   if (/^emi\s/.test(word)) return 8;
@@ -52,8 +54,8 @@ function instructions(hi) {
   return [hi ? '*अपना ईमेल देखें*' : '*Check your email*',
     hi ? 'पंजीकृत ईमेल पर मिला पूरा CHAT- कोड 5 मिनट के अंदर इसी चैट में भेजें।' :
       'Reply here within 5 minutes with the full code starting with CHAT- from your registered email.',
-    '', hi ? 'पुष्टि के बाद आप अपना नाम, बैलेंस और हाल के लेनदेन देख सकते हैं। 20 मिनट की निष्क्रियता या STOP के बाद फिर से पुष्टि के लिए HI भेजें।' :
-      'Once verified, you can see your first name, balance and recent activity. After 20 minutes of inactivity or STOP, send HI to verify again.',
+    '', hi ? 'पुष्टि के बाद आप अपना नाम, बैलेंस, हाल के लेनदेन और परीक्षण ऋण का सारांश देख सकते हैं। लिंक की गई सेवा इन जवाबों को पढ़ सकती है। 20 मिनट की निष्क्रियता या STOP के बाद फिर से पुष्टि के लिए HI भेजें।' :
+      'Once verified, you can see your first name, balance, recent activity and test loan summaries. The linked service can read these replies. After 20 minutes of inactivity or STOP, send HI to verify again.',
     '', hi ? 'लॉगिन या भुगतान ओटीपी, पिन या पासवर्ड कभी न भेजें।' :
       'Never send a login or payment OTP, PIN or password.',
     hi ? '60 सेकंड बाद RESEND · 9 सहायता · ENGLISH · STOP' : 'RESEND after 60 seconds · 9 for help · HINDI · STOP'].join('\n');
@@ -83,6 +85,24 @@ function answer(n, d, hi, word) {
   const out = ['*' + labels[n - 1][hi ? 1 : 0] + '*'];
   const more = (en, hindi) => out.push('', t(en, hindi), site + services[n - 1][2]);
   switch (n) {
+    case 16: {
+      if (d.unavailable) return out[0] + '\n' + t('Loan summaries are unavailable.', 'ऋण सारांश उपलब्ध नहीं है।') + '\n' + footer;
+      if (!d.loans?.length) return out[0] + '\n' + t('No funded or scheduled loans.', 'कोई ऋण नहीं मिला।') + '\n' + footer;
+      out.push(t('Separate USD test ledger', 'अलग USD परीक्षण खाता') + ' · ' + d.count);
+      const cash = amount => money(amount / 100);
+      for (const l of d.loans) {
+        const status = l.status === 'closed' ? t('Closed','बंद') : l.status === 'scheduled' ? t('Scheduled','निर्धारित') : t('Active','सक्रिय');
+        out.push('', '*' + l.ref + '* · ' + l.type + ' · ' + status,
+          cash(l.amount) + ' · ' + (l.bps / 100).toFixed(2) + '%',
+          t('Outstanding ', 'बकाया ') + cash(l.outstanding) + ' · EMI ' + cash(l.emi),
+          t('Last payment ', 'अंतिम भुगतान ') + (l.last ? l.last + ' · ' + cash(l.lastAmount) : '—'));
+        if (l.next) out.push(t('Next unpaid ', 'अगली किस्त ') + l.next + ' · ' + cash(l.nextDue));
+        out.push(t('Due ', 'देय ') + cash(l.due) + t(' · Overdue ', ' · विलंबित ') + cash(l.overdue),
+          t('Returns ', 'असफल भुगतान ') + l.returns);
+      }
+      out.push('', t('All loans and payment dates (IST)', 'सभी ऋण और भुगतान तिथियाँ (IST)'), site + '/dashboard/loans');
+      break;
+    }
     case 1:
       out.push(t('Available', 'उपलब्ध') + '  *' + money(d.available) + '*');
       if (Number(d.available) !== Number(d.balance)) out.push(t('Account balance', 'खाते की राशि') + '  ' + money(d.balance));

@@ -12,8 +12,11 @@ const sample = { name: 'Sam', balance: 200, available: 200, recent: [
   { date: '2026-01-05', type: 'debit', status: 'success', amount: 25 },
   { date: '2026-01-01', type: 'credit', status: 'success', amount: 225 },
 ], credits: 225, debits: 25, received: 1, spent: 1, rate: 3, limit: 100, pending: 0, open: 0,
-  payees: 2, status: 'issued', type: 'savings', twoFactor: true };
-const preview = ['Menu', ...services.map(s => s[0])].map((label, i) => ({
+  payees: 2, status: 'issued', type: 'savings', twoFactor: true,
+  count: 1, loans: [{ ref: 'LN-SAMPLE', type: 'personal', status: 'active', amount: 1000000,
+    bps: 1099, outstanding: 920782, emi: 88376, last: '2026-02-05', lastAmount: 88376,
+    next: '2026-03-05', nextDue: 88376, due: 0, overdue: 0, returns: 0 }] };
+const preview = ['Menu', ...services.map(s => s[0]), 'Loan summary'].map((label, i) => ({
   label, en: reply(String(i)), hi: reply(String(i), 'hi'),
   verified: { label: i ? labels[i - 1][0] : 'Welcome', en: answer(i, sample, false, String(i)), hi: answer(i, sample, true, String(i)) },
 }));

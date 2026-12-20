@@ -31,7 +31,7 @@ async function lookup(phone, now, number) {
     variants.push(local, '0' + local);
   }
   const normalized = [' ', '-', '\t', '\n', '\r'].reduce((f, ch) => fn('REPLACE', f, ch, ''), col('phone'));
-  const attributes = ['id', 'phone', 'country', 'email', 'first_name', 'account_status', 'kyc_status', 'email_verified',
+  const attributes = ['id', 'customer_id', 'phone', 'country', 'email', 'first_name', 'account_status', 'kyc_status', 'email_verified',
     'setup_completed', 'archived_at', 'locked_until', 'mpin_locked_until', 'two_factor_enabled'];
   const candidates = await User.findAll({
     attributes,
@@ -68,6 +68,9 @@ async function lookup(phone, now, number) {
 async function details({ user, account }, option, now) {
   const user_id = user.id, account_id = account.id;
   switch (option) {
+    case 16:
+      if (!require('../loans/vault').permitted(user)) return { unavailable: true };
+      return require('../loans/service').loanSummary(user.id, now);
     case 0: return { name: user.first_name.replace(/[^\p{L}\p{M} '-]/gu, '').trim().slice(0, 40) };
     case 1: return { balance: account.balance, available: account.available_balance };
     case 2: {

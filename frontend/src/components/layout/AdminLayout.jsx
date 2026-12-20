@@ -16,6 +16,7 @@ import {
 const navItems = [
   { to: '/admin', icon: RiDashboardLine, label: 'Dashboard', end: true },
   { to: '/admin/users', icon: RiGroupLine, label: 'Users & KYC' },
+  { to: '/admin/loans', icon: RiBankLine, label: 'Loan applications' },
   { to: '/admin/onboarding', icon: RiUserFollowLine, label: 'Onboarding' },
   { to: '/admin/devices', icon: RiShieldKeyholeLine, label: 'Devices' },
   { to: '/admin/kyc-review', icon: RiShieldCheckLine, label: 'KYC Review' },

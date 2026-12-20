@@ -69,7 +69,7 @@ test('approved super-admin alone can pair, preview and expose a confirmed number
   assert.equal((await call(base + '/pair', generateAdminToken('staff', 'approved1'), {})).status, 403);
   assert.equal(session, undefined);
   const preview = (await call(base + '/preview')).data;
-  assert.equal(preview.length, 16);
+  assert.equal(preview.length, 17);
   assert.match(preview[0].steps[0].en, /registered email/);
   assert.match(preview[0].steps[2].en, /couldn’t find an active account/);
   assert.equal((await call(base + '/pair', token, {})).data.qr, 'fake-qr');

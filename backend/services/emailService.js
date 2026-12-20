@@ -229,6 +229,18 @@ const escapeHtml = (input) => String(input == null ? '' : input)
 
 // ─── Individual Email Senders ─────────────────────────────────────────────────
 
+const sendLoanEmail = async (email, reference, title, message, code) => {
+  const url = siteUrl + '/dashboard/loans';
+  const disclaimer = 'Separate USD test ledger. No funds move in your bank account. Never send a code or payment to another person.';
+  const html = baseTemplate(bodyShell(
+    badge('Loans · ' + escapeHtml(reference)) + heading(escapeHtml(title)) + para(escapeHtml(message)) +
+    (code ? infoBox(hl(escapeHtml(code)) + '<br>Expires in 5 minutes') : button('Open my loans', url)) +
+    para(disclaimer)
+  ));
+  return sendEmail({ to: email, subject: 'USD test ledger · ' + title, sensitive: true, html,
+    text: [reference, title, message, code ? code + ' (expires in 5 minutes)' : url, disclaimer].join('\n\n') });
+};
+
 const sendWhatsAppCode = async (email, code, ending) => {
   if (!/^CHAT-[A-F0-9]{8}$/.test(code) || !/^\d{4}$/.test(ending)) throw Error('Invalid verification message');
   const subject = 'Confirm your WhatsApp banking request';
@@ -820,6 +832,7 @@ const sendStatementEmail = async (email, { name, accountNumber, startDate, endDa
 
 module.exports = {
   sendEmail,
+  sendLoanEmail,
   sendAdminBroadcastEmail,
   sendStatementEmail,
   sendOTPEmail,

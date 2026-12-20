@@ -12,6 +12,8 @@ Use a dedicated number in **Admin → WhatsApp Banking**. The linked service can
 
 ## Verify in chat
 
+After verification, send **16** or **loan summary** for the separate USD test ledger. Up to five loans appear with the outstanding balance, EMI, last payment, next unpaid installment, arrears and return count. The signed-in Loans page lists all records. The linked chat service can read these replies. Never send loan codes, signatures or evidence through chat.
+
 - The sender must match exactly one active USD account with completed setup, approved KYC and verified email. A published greeting with no eligible match gets a generic no-linked-account reply and no banking menu. Only signed individual sender identities are used for lookup.
 - Enter the registered email in the same chat. Five incorrect matches within 15 minutes pause new attempts until the window ends. Only a match triggers a code, sent to the address stored on the account. The address is never echoed.
 - Reply with the complete single-use `CHAT-` code from that email within five minutes. Never send login, payment or recovery codes. Five incorrect attempts invalidate the challenge. RESEND replaces a pending code after a minute. Mail limits apply across linked numbers.

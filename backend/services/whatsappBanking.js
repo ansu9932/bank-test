@@ -114,7 +114,7 @@ function createBanking({ clock = Date.now, lookup = accounts.lookup, details = a
       redeemed = entry.code;
       delete entry.code;
       entry.phase = 'checking';
-    } else if (op !== 'read' || entry.phase !== 'active' || !Number.isInteger(option) || option < 0 || option > 15) return ended;
+    } else if (op !== 'read' || entry.phase !== 'active' || !Number.isInteger(option) || option < 0 || option > 16) return ended;
     const phase = entry.phase;
     const customer = await lookup(phone, clock(), testNumber);
     if (sessions.get(handle) !== entry || entry.phase !== phase) return ended;

@@ -45,6 +45,10 @@ exports.deleteUser = async (req, res) => {
   const userId = req.params.id;
   try {
     const result = await sequelize.transaction(async (transaction) => {
+      if (require('../loans/vault').enabled() &&
+          await require('../loans/models').Loan.count({ where: { user_id: userId }, transaction })) {
+        return { blocked: 'A loan record is attached to this customer. Resolve loan retention before deletion.' };
+      }
       const accounts = await Account.findAll({
         where: { user_id: userId }, transaction, lock: transaction.LOCK.UPDATE,
       });

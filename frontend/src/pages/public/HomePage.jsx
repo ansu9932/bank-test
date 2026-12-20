@@ -34,7 +34,7 @@ const STATS = [
 const PRODUCTS = [
   { emoji: '💳', title: 'Savings Account', subtitle: 'Earn up to 7% interest p.a.', to: '/accounts' },
   { emoji: '🏠', title: 'Home Loan', subtitle: 'Starting at 8.5% p.a.', to: '/loans' },
-  { emoji: '🚗', title: 'Car Loan', subtitle: 'Quick approval in 24 hrs', to: '/loans' },
+  { emoji: '🚗', title: 'Car Loan', subtitle: 'Compare monthly payments', to: '/loans' },
   { emoji: '💰', title: 'Fixed Deposit', subtitle: 'Up to 8.2% assured returns', to: '/investments' },
   { emoji: '📊', title: 'Mutual Funds', subtitle: 'Start a SIP from just $500', to: '/investments' },
   { emoji: '🛡️', title: 'Insurance', subtitle: 'Comprehensive coverage plans', to: '/investments' },

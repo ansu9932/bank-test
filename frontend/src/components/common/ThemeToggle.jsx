@@ -12,7 +12,8 @@ export default function ThemeToggle() {
   const { pathname } = useLocation();
   const { mode, resolved, cycleMode } = useSiteTheme(pathname);
 
-  if (pathname.startsWith('/app') || pathname.startsWith('/admin')) return null;
+  if (pathname.startsWith('/app') || pathname.startsWith('/admin') ||
+      pathname === '/loans' || pathname.startsWith('/dashboard/loans')) return null;
 
   const label =
     mode === 'auto'

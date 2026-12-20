@@ -25,6 +25,8 @@ const HomePage = lazy(() => import('./pages/public/HomePage'));
 const AccountsPage = lazy(() => import('./pages/public/AccountsPage'));
 const CardsPublicPage = lazy(() => import('./pages/public/CardsPage'));
 const LoansPage = lazy(() => import('./pages/public/LoansPage'));
+const CustomerLoans = lazy(() => import('./loans/CustomerLoans'));
+const AdminLoans = lazy(() => import('./loans/AdminLoans'));
 const InvestmentsPage = lazy(() => import('./pages/public/InvestmentsPage'));
 const PaymentsPage = lazy(() => import('./pages/public/PaymentsPage'));
 const AboutPage = lazy(() => import('./pages/public/AboutPage'));
@@ -181,6 +183,8 @@ export default function App() {
         {/* Dashboard */}
         <Route path="/dashboard" element={<PrivateRoute><DashboardLayout /></PrivateRoute>}>
           <Route index element={withSuspense(<DashboardPage />)} />
+          <Route path="loans" element={withSuspense(<CustomerLoans />)} />
+          <Route path="loans/apply" element={withSuspense(<CustomerLoans apply />)} />
           <Route path="transactions" element={withSuspense(<TransactionsPage />)} />
           <Route path="transfer" element={withSuspense(<TransferPage />)} />
           <Route path="deposit" element={withSuspense(<DepositFunds />)} />
@@ -197,6 +201,7 @@ export default function App() {
         <Route path="/admin/login" element={<AdminDeviceGate>{withSuspense(<AdminLoginPage />)}</AdminDeviceGate>} />
         <Route path="/admin" element={<AdminDeviceGate><AdminRoute><AdminLayout /></AdminRoute></AdminDeviceGate>}>
           <Route index element={withSuspense(<AdminDashboardPage />)} />
+          <Route path="loans" element={withSuspense(<AdminLoans />)} />
           <Route path="users" element={withSuspense(<AdminUsersPage />)} />
           <Route path="onboarding" element={withSuspense(<AdminOnboardingPage />)} />
           <Route path="activation-payments" element={withSuspense(<AdminActivationPaymentsPage />)} />

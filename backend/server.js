@@ -182,6 +182,9 @@ app.use((req, res, next) => {
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/app', require('./routes/appAuth'));
 app.use('/api/account', require('./routes/account'));
+const lending = require('./loans/routes').build();
+app.use('/api/loans', lending.customer);
+app.use('/api/admin/loans', require('./middleware/auth').adminProtect, lending.admin);
 app.use('/api/kyc', require('./routes/kyc'));
 app.use('/api/transactions', require('./routes/transactions'));
 app.use('/api/payments', require('./routes/payment'));
@@ -809,6 +812,7 @@ const start = async () => {
     const isPrimaryWorker = workerInstance === undefined || workerInstance === '0';
 
     if (isPrimaryWorker) {
+      lending.start();
       try {
         const { listenBanking, createBanking } = require('./services/whatsappBanking');
         listenBanking(createBanking());
