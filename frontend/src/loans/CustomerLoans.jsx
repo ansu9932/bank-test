@@ -1,14 +1,14 @@
 import React,{useState} from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, RefreshCw, Plus } from 'lucide-react';
-import { useData, useTask, post, money, day, moment, Enter, Notice, LoanHeading, Facts, ApplicationDetails, Contract, Modal, labels } from './shared';
+import { useData, useTask, post, money, day, moment, Enter, Notice, Facts, ApplicationDetails, Contract, Modal, labels } from './shared';
 import Apply from './Apply';
 import './loans.css';
 
 function List({open}){
   const {value,error,reload}=useData('/loans');
   return <div className="ln-stack">
-    <div className="ln-between"><LoanHeading>My loans</LoanHeading><button className="ln-quiet" aria-label="Refresh loans" onClick={reload}><RefreshCw size={18}/></button></div>
+    <div className="ln-between"><h1>My loans</h1><button className="ln-quiet" aria-label="Refresh loans" onClick={reload}><RefreshCw size={18}/></button></div>
     <Notice error={error} busy={!value}/>
     {value && <>
       <div className="ln-panel ln-stack">

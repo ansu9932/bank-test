@@ -164,6 +164,47 @@ if (require.main === module) test('isolated loan API from customer profile to si
     assert.equal(Number((await accounts[0].reload()).balance),250.05);
   });
 
+if (require.main === module) test('loan approval capacity is reserved across simultaneous reviews and released on cancellation',
+  { skip:process.env.RUN_LOAN_MYSQL_TEST !== 'disposable' }, async t => {
+    const f = await fixture();
+    t.after(f.close);
+    const { AppSetting } = require('../models');
+    const ok = async promise => {
+      const result = await promise;
+      assert.equal(result.status, 200, result.message);
+      return result.data;
+    };
+    const admin = (path = '', body) => f.call('admin/loans' + path, body, f.reviewer);
+    assert.deepEqual((await ok(admin())).budget, { limit: 1_000_000_000_000, committed: 0, remaining: 1_000_000_000_000 });
+    await AppSetting.create({ key: 'loan_approval_limit_usd_cents', value: '1500000' });
+    const catalog = await ok(f.call('loans/catalog'));
+    const ids = [];
+    for (const [index, account] of f.accounts.entries()) {
+      const form = new FormData();
+      form.set('form', JSON.stringify({
+        product: 'personal', months: 12, amount: '10000', purpose: 'Home repairs', income: '3000',
+        incomeCurrency: 'USD', residence: 'India', commitments: '0', work: 'Salaried', employer: 'Example',
+        accountNumber: account.account_number, accepted: catalog.version, policy: catalog.policy,
+      }));
+      for (const kind of ['incomeProof', 'statement']) {
+        form.set(kind, new Blob([f.image], { type: 'image/png' }), 'sample.png');
+      }
+      const { id } = await ok(f.call('loans', form, f.tokens[index]));
+      await ok(f.call('loans/' + id + '/confirm', { code: f.inbox.at(-1)[4] }, f.tokens[index]));
+      ids.push(id);
+    }
+    const approve = id => admin('/' + id + '/review', { decision: 'approve', reviewed: true });
+    const decisions = await Promise.all(ids.map(approve));
+    assert.deepEqual(decisions.map(item => item.status).sort(), [200, 409]);
+    const approved = decisions.findIndex(item => item.status === 200);
+    assert.match(decisions[1 - approved].message, /remaining loan approval capacity/);
+    assert.deepEqual((await ok(admin())).budget, { limit: 1500000, committed: 1000000, remaining: 500000 });
+    await ok(f.call('loans/' + ids[approved] + '/cancel', {}, f.tokens[approved]));
+    assert.deepEqual((await ok(admin())).budget, { limit: 1500000, committed: 0, remaining: 1500000 });
+    await ok(approve(ids[1 - approved]));
+    assert.equal(await f.Ledger.count(), 0);
+  });
+
 const waitForMail = async (box,n) => {
   for(let i=0;i<150 && box.length<n;i++) await new Promise(r=>setTimeout(r,10));
   assert.equal(box.length,n);

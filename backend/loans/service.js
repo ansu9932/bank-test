@@ -1,18 +1,33 @@
 'use strict';
 const crypto = require('node:crypto');
-const { Op } = require('sequelize');
-const { sequelize, Account, User, Notification, AuditLog } = require('../models');
+const { Op, Transaction } = require('sequelize');
+const { sequelize, Account, User, Notification, AuditLog, AppSetting } = require('../models');
 const { Loan, File, Ledger } = require('./models');
 const { check, clean, application, clauses, version, products } = require('./policy');
 const { DELAY, DAY, quote, state, settle, indiaDate } = require('./schedule');
 const { seal, digest, decryptApplication, tag } = require('./vault');
 const { sendLoanEmail } = require('../services/emailService');
 
+const approvalLimitKey = 'loan_approval_limit_usd_cents';
+const defaultApprovalLimit = 1_000_000_000_000;
+const committedStatuses = ['approved', 'signing', 'scheduled', 'held', 'active'];
+
 const ref = id => 'LN-' + id.slice(0, 8).toUpperCase();
 const money = cents => '$' + (cents / 100).toFixed(2);
 const data = row => ({ id: row.id, product: row.product, amount: row.amount, months: row.months,
   bps: row.bps, status: row.status, ...row.record });
 const balanceOf = async (user_id, transaction) => Number(await Ledger.sum('delta', { where: { user_id }, transaction }) || 0);
+async function approvalBudget(transaction) {
+  const setting = await AppSetting.findOne({ where: { key: approvalLimitKey }, transaction, lock: Boolean(transaction) });
+  check(setting || !transaction, 'The loan approval limit is unavailable.', 503);
+  const limit = setting ? Number(setting.value) : defaultApprovalLimit;
+  const committed = Number((await Loan.sum('amount', {
+    where: { status: { [Op.in]: committedStatuses } }, transaction,
+  })) ?? 0);
+  check(Number.isSafeInteger(limit) && limit >= 0 && Number.isSafeInteger(committed) && committed >= 0,
+    'The loan approval limit is unavailable.', 503);
+  return { limit, committed, remaining: Math.max(0, limit - committed) };
+}
 const same = (x, y) => typeof x === 'string' && typeof y === 'string' && x.length === 64 && y.length === 64 &&
   /^[a-f0-9]+$/.test(x + y) && crypto.timingSafeEqual(Buffer.from(x), Buffer.from(y));
 const policyHash = digest(JSON.stringify({ version, clauses, products }));
@@ -67,8 +82,8 @@ function sendContent(row, type) {
 function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
   // Lock the user first for every write. Applications share a separate dollar
   // ledger. The savings account is read for eligibility only.
-  async function locked(userId, loanId, task, accountNumber) {
-    return sequelize.transaction(async transaction => {
+  async function locked(userId, loanId, task, accountNumber, options = {}) {
+    return sequelize.transaction(options, async transaction => {
       const opts = { transaction, lock: true, logging: false };
       const user = await User.findByPk(userId, opts);
       check(user, 'A verified active account is required.', 403);
@@ -197,20 +212,30 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
   async function review(id, by, input) {
     const owner = await Loan.findByPk(id, { attributes: ['user_id'] });
     check(owner, 'Application unavailable.', 404);
+    const approve = input?.decision === 'approve';
+    if (approve) {
+      await AppSetting.findOrCreate({
+        where: { key: approvalLimitKey }, defaults: { value: String(defaultApprovalLimit) },
+      });
+    }
     await locked(owner.user_id, id, async ctx => {
       const { row, transaction, audit, now } = ctx;
       check(row.status === 'submitted', 'This application has already been reviewed.', 409);
-      check(['approve','decline'].includes(input.decision), 'Choose a decision.');
+      check(['approve','decline'].includes(input?.decision), 'Choose a decision.');
       contact(ctx);
-      const approve = input.decision === 'approve';
-      if (approve) check(input.reviewed === true, 'Confirm document and affordability review.');
+      if (approve) {
+        check(input.reviewed === true, 'Confirm document and affordability review.');
+        // A fresh read after obtaining the shared setting lock includes earlier approvals.
+        const { remaining } = await approvalBudget(transaction);
+        check(row.amount <= remaining, 'This application exceeds the remaining loan approval capacity.', 409);
+      }
       const reason = approve ? null : clean(input.reason, 'a specific reason for declining');
       row.status = approve ? 'approved' : 'declined';
       row.record = { ...row.record, decisionBy: by, reviewedAt: now, reason, offerUntil: approve ? now + 14 * DAY : null };
       await queue(row, approve ? ['approved','agreement'] : ['declined'], transaction);
       await row.save({ transaction });
       await audit(row.status.toUpperCase(), id, by);
-    });
+    }, undefined, approve ? { isolationLevel: Transaction.ISOLATION_LEVELS.READ_COMMITTED } : undefined);
     await deliver(id).catch(() => {});
     return { id };
   }
@@ -365,4 +390,4 @@ async function loanSummary(userId, now) {
       next: summary.nextDate, nextDue: summary.nextDue, returns: summary.returns };
   }) };
 }
-module.exports = { makeService, serialize, balanceOf, loanSummary, policyHash, identity, eligible };
+module.exports = { makeService, serialize, balanceOf, loanSummary, approvalBudget, policyHash, identity, eligible };

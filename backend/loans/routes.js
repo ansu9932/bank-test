@@ -7,7 +7,7 @@ const { createAuditLog } = require('../middleware/auditLogger');
 const { success, error } = require('../utils/apiResponse');
 const { products, common, clauses, application, version, check } = require('./policy');
 const { enabled, permitted, receive, prepare, open, digest } = require('./vault');
-const { makeService, serialize, balanceOf, policyHash } = require('./service');
+const { makeService, serialize, balanceOf, approvalBudget, policyHash } = require('./service');
 const { Loan, File } = require('./models');
 const { DAY } = require('./schedule');
 const { createAccess } = require('./access');
@@ -124,10 +124,13 @@ function build({ clock = Date.now, mail } = {}) {
     }));
   }
   admin.get('/', route(async () => {
-    const rows = await Loan.findAll({ where: { status: { [Op.notIn]: ['verifying','cancelled'] } }, order: [['createdAt','DESC']] });
+    const [rows, budget] = await Promise.all([
+      Loan.findAll({ where: { status: { [Op.notIn]: ['verifying','cancelled'] } }, order: [['createdAt','DESC']] }),
+      approvalBudget(),
+    ]);
     const count = new Map();
     for (const row of rows) if (row.record.fundedAt) count.set(row.user_id, (count.get(row.user_id) || 0) + 1);
-    return { items: rows.map(l => ({ ...serialize(l, clock(), true), fundedCount: count.get(l.user_id) || 0 })) };
+    return { budget, items: rows.map(l => ({ ...serialize(l, clock(), true), fundedCount: count.get(l.user_id) || 0 })) };
   }));
   admin.post('/:id/review', route(req => service.review(req.params.id, req.admin.id, req.body)));
   let busy = false;

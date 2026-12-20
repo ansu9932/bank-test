@@ -52,10 +52,20 @@ export default function AdminLoans(){
   const [status,setStatus]=useState('');
   const {value,error,reload}=useData(id?null:'/admin/loans');
   const all=value?.items||[];
+  const budget=value?.budget;
   const items=all.filter(l=>(!status||status===l.status)&&[l.name,l.customerRef,l.reference,l.label].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())));
   return <main className="ln ln-admin ln-stack">
     {id?<Review id={id} back={()=>setId('')}/>:<>
       <div className="ln-between"><LoanHeading>Loan applications</LoanHeading><button onClick={reload} className="ln-quiet"><RefreshCw size={16}/>Refresh</button></div>
+      {budget && <section className="ln-panel ln-stack" aria-labelledby="approval-budget-heading">
+        <h2 id="approval-budget-heading">Lending approval limit</h2>
+        <Facts items={[
+          ['Limit (USD)',money(budget.limit)],
+          ['Committed principal',money(budget.committed)],
+          ['Remaining approval capacity',money(budget.remaining)],
+        ]}/>
+        <p>Open approvals and loans reserve the original principal until cancellation or repayment. Live disbursements require a funded provider.</p>
+      </section>}
       <Facts items={[['Awaiting review',all.filter(l=>l.status==='submitted').length],['Active loans',all.filter(l=>l.status==='active').length],
         ['Funded customers',new Set(all.filter(l=>l.fundedAt).map(l=>l.customerId)).size],['Total overdue',money(all.reduce((s,l)=>s+l.summary.overdue,0))]]}/>
       <div className="ln-fields"><label>Find an application<input type="search" placeholder="Name, customer ID or loan reference" value={query} onChange={e=>setQuery(e.target.value)}/></label>
