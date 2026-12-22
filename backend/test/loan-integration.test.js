@@ -135,7 +135,13 @@ if (require.main === module) test('isolated loan API from customer profile to si
     assert.match(postedMail?.[3], /No funds were disbursed and no payment is due/);
     assert.equal((await ok(call('loans'))).balance,1000000);
     const row = await ok(call(base));
-    const { instant }=require('../loans/schedule');
+    const openReturn = { n:row.summary.nextN, amount:row.summary.payoff };
+    assert.equal(row.summary.inCooling,true);
+    assert.equal((await call(base+'/payoff',openReturn)).status,403);
+    assert.equal((await call('admin/loans/'+id+'/return-principal',openReturn,tokens[0])).status,403);
+    assert.equal((await call(base+'/return-principal',openReturn)).status,404);
+    assert.equal(await Ledger.count(),1);
+    const { instant, DELAY }=require('../loans/schedule');
     f.advance(instant(row.summary.nextDate,10)-f.clock());
     await Promise.all([service.tick(),service.tick()]);
     assert.equal(await Ledger.count(),2);
@@ -159,10 +165,43 @@ if (require.main === module) test('isolated loan API from customer profile to si
     await ok(call(base+'/cover',funding));
     assert.equal((await call(base+'/cover',funding)).status,409);
     const { summary }=await ok(call(base));
+    assert.equal((await admin('/'+id+'/return-principal',{n:summary.nextN,amount:summary.payoff})).status,409);
     await ok(call(base+'/payoff',{n:summary.nextN,amount:summary.payoff}));
     assert.equal((await ok(call(base))).status,'closed');
     assert.equal((await ok(call('loans'))).balance,0);
     assert.equal(Number((await accounts[0].reload()).balance),250.05);
+
+    // Use the servicing fixture for a second agreement so setup doesn't consume
+    // the shared HTTP OTP quota needed by the other integration cases.
+    const { prepare } = require('../loans/vault');
+    const docs = required => prepare(required.map(([fieldname]) => ({
+      fieldname, mimetype:'image/png', buffer:image, size:image.length,
+    })), required);
+    const userId = f.users[0].id;
+    const secondLoan = await service.apply(userId,input,await docs([['incomeProof','Income proof'],['statement','Bank statements']]));
+    const nextBase = 'loans/'+secondLoan.id;
+    const returnPath = '/'+secondLoan.id+'/return-principal';
+    await ok(call(nextBase+'/confirm',{code:inbox.at(-1)[4]}));
+    await ok(admin('/'+secondLoan.id+'/review',{decision:'approve',reviewed:true}));
+    const nextOffer = await ok(call(nextBase));
+    await service.sign(userId,secondLoan.id,{token:nextOffer.offerToken,kyc:true,agree:true,automatic:false},
+      await docs([['signature','Signature']]));
+    await ok(call(nextBase+'/confirm',{code:inbox.at(-1)[4]}));
+    f.advance(DELAY);
+    await service.tick();
+    const returnable = await ok(call(nextBase));
+    const request = { n:returnable.summary.nextN, amount:returnable.summary.payoff };
+    assert.equal((await admin(returnPath,{...request,amount:request.amount+1})).status,409);
+    assert.deepEqual((await Promise.all([admin(returnPath,request),admin(returnPath,request)])).map(r=>r.status).sort(),[200,409]);
+    assert.equal((await ok(call(nextBase))).status,'closed');
+    assert.equal(await Ledger.count({where:{loan_id:secondLoan.id,kind:'payoff'}}),1);
+    assert.equal((await ok(call('loans'))).balance,0);
+    const { AuditLog } = require('../models');
+    const audit = await AuditLog.findOne({where:{entity_id:secondLoan.id,action:'LOAN_RETURN_PRINCIPAL'}});
+    const approvalAudit = await AuditLog.findOne({where:{entity_id:secondLoan.id,action:'LOAN_APPROVED'}});
+    assert.equal(audit.admin_id,approvalAudit.admin_id);
+    assert.equal(audit.new_values.amount,request.amount);
+    assert.equal(Number((await accounts[0].reload()).available_balance),240.02);
   });
 
 if (require.main === module) test('loan approval capacity is reserved across simultaneous reviews and released on cancellation',

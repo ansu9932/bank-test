@@ -112,11 +112,15 @@ function Detail({id,back,delivery}){
           ['Payment date',day(s.nextDate)],['Total due',money(s.totalDue)],['Overdue',money(s.overdue)],['Last payment',s.lastAt?money(s.lastAmount):'—'],
           ['Paid on',day(s.lastAt)],['Returns',s.returns],['Credited',moment(l.fundedAt)]]}/>}
         {l.status==='active' && <>
-          <p>{s.inCooling?'Interest-free cancellation window open. ':''}Full settlement today · {money(s.payoff)}</p>
+          {s.inCooling
+            ? <p>The interest-free cancellation window is open. <Link className="ln-link" to="/dashboard/support">Contact Support</Link> with your loan reference to request a return of principal.</p>
+            : <p>Full settlement today · {money(s.payoff)}</p>}
           {s.totalDue>l.balance && <><p className="ln-err">Shortfall · {money(s.totalDue-l.balance)}. Your bank balance is unaffected.</p>
             <button className="ln-outline" onClick={()=>ask('cover','Increase the preview balance?',s.totalDue-l.balance)}>Cover preview shortfall</button></>}
-          <div className="ln-actions">{s.totalDue>0 && <button className="ln-primary" onClick={()=>ask('pay','Pay the oldest unpaid installment?',s.nextDue)}>Pay {money(s.nextDue)}</button>}
-            <button className="ln-outline" onClick={()=>ask('payoff',s.inCooling?'Return the principal?':'Settle this loan in full?',s.payoff)}>{s.inCooling?'Return principal':'Settle early'}</button></div>
+          {(s.totalDue>0 || !s.inCooling) && <div className="ln-actions">
+            {s.totalDue>0 && <button className="ln-primary" onClick={()=>ask('pay','Pay the oldest unpaid installment?',s.nextDue)}>Pay {money(s.nextDue)}</button>}
+            {!s.inCooling && <button className="ln-outline" onClick={()=>ask('payoff','Settle this loan in full?',s.payoff)}>Settle early</button>}
+          </div>}
         </>}
       </section>
       {notice&&<p role="status">{notice}</p>}

@@ -133,6 +133,7 @@ function build({ clock = Date.now, mail } = {}) {
     return { budget, items: rows.map(l => ({ ...serialize(l, clock(), true), fundedCount: count.get(l.user_id) || 0 })) };
   }));
   admin.post('/:id/review', route(req => service.review(req.params.id, req.admin.id, req.body)));
+  admin.post('/:id/return-principal', route(req => service.returnPrincipal(req.params.id, req.admin.id, req.body)));
   let busy = false;
   const run = async () => {
     if (!enabled() || busy) return;

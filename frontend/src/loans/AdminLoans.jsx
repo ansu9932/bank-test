@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import { ArrowLeft, RefreshCw, ChevronRight } from 'lucide-react';
-import { ApplicationDetails, Contract, Enter, Notice, Facts, labels, money, moment, day, post, useData, useTask, LoanHeading } from './shared';
+import { ApplicationDetails, Contract, Enter, Modal, Notice, Facts, labels, money, moment, day, post, useData, useTask, LoanHeading } from './shared';
 import './loans.css';
 import { monthlyPayment } from './estimate';
 
@@ -10,6 +10,7 @@ function Review({id,back}){
   const [decision,setDecision]=useState('approve');
   const [reason,setReason]=useState('');
   const [reviewed,setReviewed]=useState(false);
+  const [principalReturn,setPrincipalReturn]=useState(null);
   const submit=e=>{
     e.preventDefault();
     task.run(async()=>{
@@ -20,6 +21,11 @@ function Review({id,back}){
   if(!l) return <><button onClick={back} className="ln-quiet">Back to applications</button><Notice error={error} busy/></>;
   const {income,commitments}=l.form.fields;
   const emi=l.emi||monthlyPayment(l.amount,l.bps,l.months);
+  const canReturnPrincipal=l.status==='active' && l.summary.inCooling;
+  const closePrincipalReturn=()=>{
+    task.clear();
+    setPrincipalReturn(null);
+  };
   return <Enter className="ln-stack">
     <div className="ln-between"><button onClick={back} className="ln-quiet"><ArrowLeft size={16}/>Applications</button>
       <span className="ln-status">{labels[l.status]}</span></div>
@@ -32,6 +38,10 @@ function Review({id,back}){
           ['Due date',day(l.summary.nextDate)],['Total due',money(l.summary.totalDue)],['Overdue',money(l.summary.overdue)],['Returned debits',l.summary.returns]]:[])]}/>
       {l.reason && <p>Decision reason · {l.reason}</p>}
       {l.mailPending && <p>Notification queued. Delivery will be retried.</p>}
+      {canReturnPrincipal && <div className="ln-actions">
+        <button type="button" className="ln-outline" disabled={task.busy}
+          onClick={()=>setPrincipalReturn({amount:l.summary.payoff,n:l.summary.nextN})}>Return principal</button>
+      </div>}
     </div>
     <ApplicationDetails loan={l} admin/>
     <div className="ln-panel ln-stack"><h2>{l.offer?'Agreement and payments':'Application terms'}</h2><Contract loan={l}/></div>
@@ -44,6 +54,18 @@ function Review({id,back}){
       <Notice error={task.error} busy={task.busy}/>
       <button disabled={task.busy} className="ln-primary">{decision==='approve'?'Approve and send agreement':'Decline and notify'}</button>
     </form>}
+    {principalReturn && <Modal title="Return principal?" close={closePrincipalReturn}>
+      <p>This records {money(principalReturn.amount)} against the preview balance and closes {l.reference}. No funds move through a bank account.</p>
+      <Notice error={task.error} busy={task.busy}/>
+      <div className="ln-actions">
+        <button type="button" className="ln-primary" disabled={task.busy} onClick={()=>task.run(async()=>{
+          await post('/admin/loans/'+id+'/return-principal',principalReturn);
+          closePrincipalReturn();
+          reload();
+        })}>Confirm return</button>
+        <button type="button" className="ln-outline" disabled={task.busy} onClick={closePrincipalReturn}>Go back</button>
+      </div>
+    </Modal>}
   </Enter>;
 }
 export default function AdminLoans(){

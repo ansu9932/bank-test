@@ -296,7 +296,14 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
     return result;
   }
 
-  async function change(userId, id, action, expected = {}) {
+  async function returnPrincipal(id, adminId, expected) {
+    check(adminId, 'An administrator is required.', 403);
+    const owner = await Loan.findByPk(id, { attributes: ['user_id'] });
+    check(owner, 'Loan unavailable.', 404);
+    return change(owner.user_id, id, 'return-principal', expected, adminId);
+  }
+
+  async function change(userId, id, action, expected = {}, adminId = null) {
     const result = await locked(userId, id, async ctx => {
       const { row, transaction, now, audit } = ctx;
       if (action === 'cancel') {
@@ -332,10 +339,21 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
         row.status = 'held';
         await queue(row, ['held'], transaction);
       } else {
-        check(['pay','payoff','tick'].includes(action), 'Unsupported operation.');
+        check(['pay','payoff','return-principal','tick'].includes(action), 'Unsupported operation.');
         const loan = data(row);
+        const returningPrincipal = action === 'return-principal';
+        if (returningPrincipal || action === 'payoff') {
+          check(loan.status === 'active', 'This loan cannot accept payments.', 409);
+          const { inCooling } = state(loan, now);
+          if (returningPrincipal) {
+            check(adminId, 'An administrator is required.', 403);
+            check(inCooling, 'The interest-free cancellation window has closed.', 409);
+          } else {
+            check(!inCooling, 'Contact Support to request a return of principal.', 403);
+          }
+        }
         const balance = await balanceOf(userId, transaction);
-        const { events } = settle(loan, balance, now, action, expected);
+        const { events } = settle(loan, balance, now, returningPrincipal ? 'payoff' : action, expected);
         if (!events.length) return { id, unchanged: true };
         const notices = [];
         for (const event of events) {
@@ -350,7 +368,11 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
         await queue(row, notices, transaction);
       }
       await row.save({ transaction });
-      await audit(action.toUpperCase(), id);
+      if (action === 'return-principal') {
+        await audit('RETURN_PRINCIPAL', id, adminId, { amount: expected.amount });
+      } else {
+        await audit(action.toUpperCase(), id);
+      }
       return { id };
     });
     if (!result.unchanged) await deliver(id).catch(() => {});
@@ -375,7 +397,7 @@ function makeService({ clock = Date.now, mail = sendLoanEmail } = {}) {
     }
     return errors;
   }
-  return { apply, profile, confirm, sign, resend, change, review, tick, deliver };
+  return { apply, profile, confirm, sign, resend, change, review, returnPrincipal, tick, deliver };
 }
 async function loanSummary(userId, now) {
   const rows = await Loan.findAll({ where: { user_id: userId, status: { [Op.in]: ['active','scheduled','closed'] } },
