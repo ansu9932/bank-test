@@ -114,7 +114,7 @@ function Hero() {
       <div className="relative z-10 border-b" style={{ background: 'rgba(153,0,0,0.3)', borderColor: 'rgba(204,0,0,0.4)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-12 py-2.5">
           <p className="text-center text-xs sm:text-sm font-medium text-white">
-            ⚠️ Alister Bank India services are exclusively available to pre-approved participants of our Corporate Partner Project. Access is by invitation only.
+            Account access is by invitation. Loan and international transfer previews use example transactions.
           </p>
         </div>
       </div>
@@ -128,7 +128,7 @@ function Hero() {
           >
             <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#FF3333' }} />
             <span className="text-[11px] font-medium tracking-wider uppercase" style={{ color: 'rgba(255,255,255,0.6)' }}>
-              🏦 US-Chartered Bank — Serving India
+              Alister Bank platform
             </span>
           </motion.div>
 
@@ -203,8 +203,8 @@ function StatsBar() {
 /* ── Section 2.5: Feature Marquee ────────────────────────────────────────── */
 const MARQUEE_ITEMS = [
   'Zero Hidden Charges', 'Instant IMPS / NEFT / RTGS', '24/7 Human Support',
-  'Video KYC in 5 Minutes', 'FDIC Insured', 'Military-Grade Security',
-  'Up to 7% Interest p.a.', 'Free Scheduled Transfers', 'Instant Card Lock',
+  'Video KYC in 5 Minutes', 'Instant Card Lock',
+  'Up to 7% Interest p.a.', 'Free Scheduled Transfers',
 ];
 function FeatureMarquee() {
   return (
@@ -373,7 +373,7 @@ function PhoneVisual() {
 function HowItWorks() {
   const steps = [
     { icon: FileText, title: 'Receive Invitation', text: 'Get approved by your corporate project coordinator' },
-    { icon: Video, title: 'Complete KYC', text: 'Identity verification as per US federal requirements' },
+    { icon: Video, title: 'Complete KYC', text: 'Complete the platform’s identity checks' },
     { icon: CheckCircle2, title: 'Account Activated', text: 'Begin banking under the corporate program' },
   ];
   return (

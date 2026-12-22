@@ -1,3 +1,4 @@
+import { ALISTER_PLATFORM_CODE } from '../../config/brand';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { useSelector, useDispatch } from 'react-redux';
@@ -78,8 +79,8 @@ export default function AccountCard() {
             </p>
           </div>
           <div className="text-right">
-            <p className="text-white/40 text-[10px] uppercase mb-1">SWIFT</p>
-            <p className="text-white/70 text-xs font-mono">{account?.swift_code || 'ALSTINBB'}</p>
+            <p className="text-white/40 text-[10px] uppercase mb-1">Platform code</p>
+            <p className="text-white/70 text-xs font-mono">{ALISTER_PLATFORM_CODE}</p>
           </div>
         </div>
 

@@ -13,7 +13,7 @@ const METHODS = [
   { icon: Landmark, name: 'RTGS', desc: 'For large transfers' },
   { icon: Smartphone, name: 'UPI', desc: 'Zero charges' },
   { icon: Receipt, name: 'BBPS', desc: 'Bill payments' },
-  { icon: Globe2, name: 'SWIFT', desc: 'International' },
+  { icon: Globe2, name: 'SWIFT', desc: 'International walkthrough' },
 ];
 
 const BILL_CATEGORIES = ['Electricity', 'Water', 'Gas', 'Mobile Recharge', 'DTH', 'Insurance', 'Credit Card', 'Broadband'];
@@ -31,7 +31,7 @@ export default function PaymentsPage() {
   return (
     <PageTransition
       title="Payments — Alister Bank"
-      description="Move money your way with IMPS, NEFT, RTGS, UPI, BBPS bill payments and SWIFT international remittance — fast, secure and mostly free."
+      description="Move money your way with IMPS, NEFT, RTGS, UPI, BBPS bill payments and SWIFT international remittance — with a SWIFT transfer walkthrough."
     >
       <PageHero
         eyebrow="Move Money"
@@ -113,11 +113,11 @@ export default function PaymentsPage() {
       <Section>
         <motion.div variants={fadeUp} initial="hidden" whileInView="show" viewport={inView} className="rounded-3xl p-8 sm:p-12 grid lg:grid-cols-2 gap-8 items-center" style={{ background: 'linear-gradient(135deg, #1A0000, #0A0A0A 60%, #2D0000)', border: '1px solid rgba(204,0,0,0.25)' }}>
           <div>
-            <h3 className="font-serif-display font-bold text-white text-2xl sm:text-3xl mb-3">Send Money Abroad with RemitNow</h3>
+            <h3 className="font-serif-display font-bold text-white text-2xl sm:text-3xl mb-3">Explore SWIFT with RemitNow</h3>
             <p className="text-base mb-6" style={{ color: 'rgba(255,255,255,0.6)' }}>
-              Live forex rates, instant currency conversion and transparent fees. Transfer to 100+ countries securely over SWIFT.
+              Explore the SWIFT transfer steps for India, Nepal, Bhutan and Bangladesh. This walkthrough does not send money.
             </p>
-            <RedButton to="/open-account" large>Start a Transfer</RedButton>
+            <RedButton to="/open-account" large>Request platform access</RedButton>
           </div>
           <div className="flex justify-center lg:justify-end">
             <div className="w-20 h-20 rounded-full flex items-center justify-center" style={{ background: 'rgba(204,0,0,0.15)', border: '1px solid rgba(204,0,0,0.4)' }}>

@@ -284,7 +284,7 @@ export default function LoginPage() {
           </div>
 
           <p className="absolute bottom-10 left-16 text-[11px] font-semibold tracking-[0.05em]" style={{ color: BORDER }}>
-            © 2024 Alister Bank. SWIFT: ALSTINBB
+            © {new Date().getFullYear()} Alister Bank
           </p>
         </motion.section>
 
@@ -489,7 +489,7 @@ export default function LoginPage() {
       <footer className="w-full bg-white border-t border-[#c4c6cf]/60 relative z-20">
         <div className="w-full px-4 md:px-16 py-8 max-w-[1200px] mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
           <span className="text-sm" style={{ color: '#115cb9' }}>
-            © 2024 Alister Bank. Member FDIC. Equal Housing Lender.
+            © {new Date().getFullYear()} Alister Bank
           </span>
           <nav className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
             {['Security', 'Privacy Policy', 'Terms of Service', 'Contact Support'].map((label) => (

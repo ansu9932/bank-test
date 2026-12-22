@@ -65,7 +65,7 @@ export default function AccountsPage() {
         eyebrow="Personal & Business"
         title="Choose Your"
         highlight="Account Type"
-        subtitle="Savings or current — every Alister account is offered under our US-regulated Corporate Partnership Program."
+        subtitle="Savings or current — compare the features shown for each Alister account type."
       />
 
       {/* Restricted-access notice + minimum opening deposit */}

@@ -546,8 +546,7 @@ export default function AccountOpeningPage() {
           <div className="mt-6 flex justify-center gap-3 flex-wrap">
             {[
               ['🔒', '256-bit Encrypted'],
-              ['🏛️', 'FDIC Regulated'],
-              ['🛡️', 'OCC Supervised'],
+              ['🛡️', 'Email verification'],
             ].map(([icon, label]) => (
               <span
                 key={label}

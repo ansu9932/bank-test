@@ -1,3 +1,4 @@
+import { ALISTER_PLATFORM_CODE } from '../../config/brand';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -422,7 +423,6 @@ function InlineAccountCard({ account, user }) {
   const holderName   = (user?.accountType === 'business_elite' && user?.companyName)
     ? user.companyName
     : `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''}`.trim() || 'Account Holder';
-  const swiftCode    = account?.swift_code || 'ALSTINBB';
 
   return (
     <motion.div
@@ -509,7 +509,7 @@ function InlineAccountCard({ account, user }) {
           </div>
         </div>
 
-        {/* Row 3 — account number + SWIFT */}
+        {/* Row 3 — account number and platform code */}
         <div className="flex items-end justify-between">
           <div>
             <p className="text-white/40 text-[10px] uppercase tracking-widest mb-0.5">
@@ -520,8 +520,8 @@ function InlineAccountCard({ account, user }) {
             </p>
           </div>
           <div className="text-right">
-            <p className="text-white/40 text-[10px] uppercase mb-0.5">SWIFT</p>
-            <p className="text-white/70 text-xs font-mono">{swiftCode}</p>
+            <p className="text-white/40 text-[10px] uppercase mb-0.5">Platform code</p>
+            <p className="text-white/70 text-xs font-mono">{ALISTER_PLATFORM_CODE}</p>
           </div>
         </div>
 
@@ -1061,8 +1061,8 @@ export default function DashboardPage() {
                   value : account?.account_number || '—',
                 },
                 {
-                  label : 'SWIFT Code',
-                  value : account?.swift_code || 'ALSTINBB',
+                  label : 'Platform code',
+                  value : ALISTER_PLATFORM_CODE,
                 },
                 {
                   label : 'Account Type',
@@ -1251,7 +1251,7 @@ export default function DashboardPage() {
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {[
                   { label: 'Bank Name',  value: 'Alister Bank' },
-                  { label: 'SWIFT Code', value: account?.swift_code || 'ALSTINBB' },
+                  { label: 'Platform code', value: ALISTER_PLATFORM_CODE },
                   { label: 'Branch',     value: account?.branch_name || 'Main Branch' },
                   { label: 'Currency',   value: 'USD' },
                   {

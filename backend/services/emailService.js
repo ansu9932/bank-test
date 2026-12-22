@@ -309,7 +309,7 @@ const sendAccountApprovedEmail = async (email, name, setupLink, accountNumber) =
     ${heading('Welcome to Alister Bank! 🎉')}
     ${para(`Dear ${hl(escapeHtml(name))},`)}
     ${para('Your account has been approved. Complete setup to sign in and access your dashboard.')}
-    ${infoBox(`<strong>Account Number:</strong> ${accountNumber}<br/><span style="display:inline-block; margin-top:6px;"><strong>SWIFT Code:</strong> ${process.env.BANK_SWIFT || 'ALSTINBB'}</span><br/><span style="display:inline-block; margin-top:6px;"><strong>Bank:</strong> Alister Bank</span>`)}
+    ${infoBox(`<strong>Account Number:</strong> ${accountNumber}`)}
     ${para('Click the secure button below to set up your <strong>username, password, and security PIN</strong>:')}
     ${button('Set Up My Account →', setupLink)}
     ${infoBox('&#9201; This setup link expires in <strong>24 hours</strong>. Please complete setup immediately.')}

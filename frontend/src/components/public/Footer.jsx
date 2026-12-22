@@ -1,7 +1,8 @@
+import { ALISTER_PLATFORM_CODE } from '../../config/brand';
 import WhatsAppLink from './WhatsAppLink';
 import React from 'react';
 import { Link, useMatch } from 'react-router-dom';
-import { ShieldCheck, Phone, Mail, MapPin, MessageCircle } from 'lucide-react';
+import { Phone, Mail, MessageCircle } from 'lucide-react';
 
 const PRODUCTS = [
   ['Savings Account', '/accounts'],
@@ -67,10 +68,7 @@ export default function Footer() {
               Banking Beyond Boundaries
             </p>
             <div className="space-y-2 text-xs" style={{ color: 'rgba(255,255,255,0.45)' }}>
-              <p>US Federally Regulated | Serving India via Corporate Partnership</p>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/10">
-                <ShieldCheck size={13} style={{ color: '#FF3333' }} /> FDIC Insured | US Federal Reserve Member
-              </span>
+              <p>Alister Bank platform · {ALISTER_PLATFORM_CODE}</p>
             </div>
           </div>
 
@@ -115,10 +113,6 @@ export default function Footer() {
                 <Mail size={16} style={{ color: '#FF3333' }} className="mt-0.5 shrink-0" />
                 support@alisterbank.com
               </li>
-              <li className="flex items-start gap-2.5">
-                <MapPin size={16} style={{ color: '#FF3333' }} className="mt-0.5 shrink-0" />
-                Alister Bank, N.A.<br />350 Park Avenue, 21st Floor<br />New York, NY 10022, USA
-              </li>
               <li>
                 <Link to="/contact" className="inline-flex items-center gap-1.5 font-semibold" style={{ color: '#FF3333' }}>
                   <MessageCircle size={15} /> Chat with us →
@@ -134,12 +128,9 @@ export default function Footer() {
             <p className="text-xs" style={{ color: 'rgba(255,255,255,0.4)' }}>
               © {year} Alister Bank. All rights reserved.
             </p>
-            <p className="text-xs" style={{ color: 'rgba(255,255,255,0.4)' }}>
-              Copyright © 2025 Alister Bank. SWIFT: ALSTUS33 | Regulated by the Federal Reserve &amp; FDIC | India Operations conducted under Corporate Service Agreement
-            </p>
           </div>
           <p className="text-[11px] leading-relaxed text-center md:text-left" style={{ color: 'rgba(255,255,255,0.4)' }}>
-            Alister Bank is a US federally chartered bank. India-based services are provided solely to pre-approved corporate project participants. Not a public retail bank in India. Deposits governed by US federal law.
+            ALI is an internal platform code. Loan and international transfer previews do not move funds.
           </p>
         </div>
       </div>

@@ -28,7 +28,6 @@ async function sendAccountSetupLink(userId, { resend = false } = {}) {
         user_id: userId,
         account_number: generateAccountNumber(),
         ifsc_code: generateIFSC('000001'),
-        swift_code: process.env.BANK_SWIFT || 'ALSTINBB',
         account_type: user.account_type,
         currency: 'USD',
         minimum_balance: minimumBalanceForType(user.account_type),

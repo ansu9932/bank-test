@@ -686,7 +686,7 @@ const renderStatementPDF = (doc, { user, account, transactions, startDate, endDa
     .strokeColor(BORDER).lineWidth(0.75).stroke();
 
   doc.fillColor(MUTED).fontSize(7).font('Helvetica')
-    .text(`© ${new Date().getFullYear()} Alister Bank. All rights reserved. Member FDIC. Equal Housing Lender.`,
+    .text(`© ${new Date().getFullYear()} Alister Bank. All rights reserved.`,
       MARGIN, footY + 74, { width: CONTENT_W, align: 'left' });
 
   doc.end();
@@ -879,7 +879,7 @@ exports.downloadReceipt = async (req, res) => {
     doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(26).text('ALISTER BANK', 60, 40);
     doc.fillColor('#c8102e').fontSize(10).font('Helvetica-Bold').text('TRANSACTION RECEIPT', 60, 74, { characterSpacing: 2 });
     doc.fillColor('#9ca3af').font('Helvetica').fontSize(8)
-      .text('SWIFT: ALSTINBB  ·  www.alisterbank.online', 60, 92);
+      .text('alisterbank.online', 60, 92);
     doc.fillColor('#9ca3af').fontSize(8)
       .text(`Generated: ${moment().format('DD MMM YYYY, HH:mm:ss')}`, 60, 40, { width: PAGE_W - 120, align: 'right' });
 

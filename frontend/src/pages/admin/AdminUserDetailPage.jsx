@@ -1,3 +1,4 @@
+import { ALISTER_PLATFORM_CODE } from '../../config/brand';
 import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -218,7 +219,7 @@ export default function AdminUserDetailPage() {
                 {[
                   ['Account Number', user.account.account_number],
                   ['Balance', `$${parseFloat(user.account.balance).toLocaleString('en-US')}`],
-                  ['SWIFT Code', user.account.swift_code || 'ALSTINBB'],
+                  ['Platform code', ALISTER_PLATFORM_CODE],
                   ['Account Type', user.account.account_type?.replace(/_/g, ' ').toUpperCase()],
                   ['Status', user.account.status],
                   ['Daily Transfer Limit', `$${parseFloat(user.account.daily_transfer_limit || 0).toLocaleString('en-US')}`],

@@ -1,3 +1,4 @@
+import { ALISTER_PLATFORM_CODE } from '../../config/brand';
 import React, { useEffect, useRef, useState } from 'react';
 import { RiDownloadLine, RiFileTextLine, RiCalendarLine, RiMailSendLine, RiShieldCheckLine, RiTimeLine } from 'react-icons/ri';
 import { useSelector } from 'react-redux';
@@ -127,7 +128,7 @@ export default function StatementPage() {
           {[
             { label: 'Current Balance', value: `$${parseFloat(account?.balance || 0).toLocaleString('en-US')}` },
             { label: 'Available Balance', value: `$${parseFloat(account?.available_balance || 0).toLocaleString('en-US')}` },
-            { label: 'SWIFT Code', value: account?.swift_code || 'ALSTINBB' },
+            { label: 'Platform code', value: ALISTER_PLATFORM_CODE },
             { label: 'Account Type', value: account?.account_type?.replace(/_/g, ' ').toUpperCase() || 'SAVINGS' },
           ].map(({ label, value }) => (
             <div key={label} className="bg-dark-700/50 rounded-xl p-3">
@@ -208,7 +209,7 @@ export default function StatementPage() {
       </div>
 
       <div className="glass-card p-4 text-xs text-dark-400">
-        🔒 Statements are official documents issued by Alister Bank. SWIFT: ALSTINBB
+        Statements reflect activity recorded in your Alister account.
       </div>
     </div>
   );

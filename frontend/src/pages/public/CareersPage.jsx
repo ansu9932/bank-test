@@ -12,7 +12,6 @@ const PERKS = [
   { emoji: '⚖️', title: 'Fair & Compliant Workplace', text: 'Alister Bank complies fully with the Fair Labor Standards Act (FLSA), the Americans with Disabilities Act (ADA), and Title VII of the Civil Rights Act. Zero tolerance for workplace discrimination.' },
   { emoji: '📈', title: 'Career Development', text: 'Annual performance reviews, tuition reimbursement, and internal mobility programs available to all full-time employees.' },
   { emoji: '🏠', title: 'Remote & Hybrid Options', text: 'Flexible work arrangements available for eligible roles, subject to applicable state labor laws.' },
-  { emoji: '🛡️', title: 'Regulated & Stable', text: 'As a federally chartered National Bank supervised by the OCC, we offer the job security of a regulated financial institution.' },
   { emoji: '🌍', title: 'Global Corporate Exposure', text: 'Work on international financial programs including our India Corporate Partnership operations.' },
 ];
 
@@ -26,7 +25,7 @@ const POSITIONS = [
 ];
 
 const LEGAL = [
-  'Alister Bank, N.A. is an Equal Opportunity / Affirmative Action Employer. We do not discriminate on the basis of race, color, religion, sex, national origin, age, disability, veteran status, sexual orientation, gender identity, or any other protected status under applicable federal, state, or local law, including Title VII of the Civil Rights Act of 1964, the Age Discrimination in Employment Act of 1967 (ADEA), and the Americans with Disabilities Act (ADA).',
+  'Alister Bank is an Equal Opportunity / Affirmative Action Employer. We do not discriminate on the basis of race, color, religion, sex, national origin, age, disability, veteran status, sexual orientation, gender identity, or any other protected status under applicable federal, state, or local law, including Title VII of the Civil Rights Act of 1964, the Age Discrimination in Employment Act of 1967 (ADEA), and the Americans with Disabilities Act (ADA).',
   'Employment at Alister Bank is at-will unless otherwise specified in a written employment agreement. All employees must complete Form I-9 employment eligibility verification as required by the Immigration Reform and Control Act (IRCA) of 1986.',
   'Alister Bank participates in E-Verify. Federal law requires all employers to verify the identity and employment eligibility of all persons hired to work in the United States.',
   'If you require a reasonable accommodation to apply for a position, please contact hr@alisterbank.com. Alister Bank complies with all applicable state and local laws governing non-discrimination in employment.',
@@ -34,7 +33,7 @@ const LEGAL = [
 
 const STEPS = [
   { icon: FileCheck, title: 'Submit Application', text: 'Apply online. No paper required.' },
-  { icon: ShieldCheck, title: 'Background & Compliance Check', text: 'All banking roles require federal background screening per OCC Guidance.' },
+  { icon: ShieldCheck, title: 'Background & Compliance Check', text: 'Role-specific checks are discussed during hiring.' },
   { icon: ClipboardCheck, title: 'Offer & Onboarding', text: 'Receive your offer letter and complete Form I-9 and W-4 before your start date.' },
 ];
 
@@ -42,7 +41,7 @@ export default function CareersPage() {
   return (
     <PageTransition
       title="Careers — Alister Bank"
-      description="Join Alister Bank, N.A., a US-chartered National Bank. Explore open positions in compliance, financial crimes, technology, treasury and operations."
+      description="Explore careers at Alister Bank. Explore open positions in compliance, financial crimes, technology, treasury and operations."
     >
       {/* Hero */}
       <section className="relative overflow-hidden al-hero-bg">
@@ -61,7 +60,7 @@ export default function CareersPage() {
             initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.15 }}
             className="mt-6 text-base sm:text-lg max-w-2xl mx-auto" style={{ color: 'rgba(255,255,255,0.6)' }}
           >
-            Join Alister Bank — a US-chartered institution delivering next-generation financial services globally.
+            Explore roles in software, onboarding and operations.
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.25 }} className="mt-9">
             <a

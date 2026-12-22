@@ -1,3 +1,4 @@
+import { ALISTER_PLATFORM_CODE } from '../../config/brand';
 import React, { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -142,7 +143,7 @@ export default function DashboardHome() {
             <p className="text-dark-300 text-xs uppercase tracking-widest font-medium">Account Details</p>
             {[
               { label: 'Account Number', value: account?.account_number || '—' },
-              { label: 'SWIFT Code', value: account?.swift_code || 'ALSTINBB' },
+              { label: 'Platform code', value: ALISTER_PLATFORM_CODE },
               { label: 'Daily Limit', value: `$${parseFloat(account?.daily_transfer_limit || 500000).toLocaleString('en-US')}` },
             ].map(({ label, value }) => (
               <div key={label} className="flex justify-between text-sm">
