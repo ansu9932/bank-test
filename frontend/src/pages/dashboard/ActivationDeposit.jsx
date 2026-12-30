@@ -18,7 +18,7 @@ function countdown(seconds) {
   return `${Math.floor(seconds / 86400)}d ${two(seconds / 3600 % 24)}h ${two(seconds / 60 % 60)}m ${two(seconds % 60)}s`;
 }
 
-export default function ActivationDeposit({ account, panelRef }) {
+export default function ActivationDeposit({ account, registeredEmail, panelRef }) {
   const dialog = useRef(null);
   const [now, setNow] = useState(Date.now);
   const [opened, setOpened] = useState(false);
@@ -80,10 +80,16 @@ export default function ActivationDeposit({ account, panelRef }) {
                 <p className="text-sm text-slate-300 mt-1">You’ll receive <strong className="text-white">{usd.format(payment.amount_usd)} USD</strong> after approval.</p>
               </>
             )}
+            {checkout && (
+              <p className="text-sm text-slate-300 mt-2">
+                We also sent your deposit link to{' '}
+                {registeredEmail ? <strong className="break-all">{registeredEmail}</strong> : 'your registered email address'}.
+              </p>
+            )}
             <p className="text-sm text-slate-300 mt-2" role="status">
               {reported ? 'An administrator will verify your payment before crediting your account. Please don’t pay again.'
                 : checkout && opened ? 'If payment was successful, wait for administrator approval. Only retry if checkout failed or you cancelled.'
-                : checkout ? <>This opens the same checkout as your email at <strong className="break-all">{checkout.host}</strong>. Pay only once. An administrator will verify your payment.</>
+                : checkout ? 'Pay only once. An administrator will verify your payment.'
                 : payment ? 'Your payment link is unavailable. Contact support before paying.'
                 : 'We’ll email your payment link and show it here with the amount due.'}
             </p>

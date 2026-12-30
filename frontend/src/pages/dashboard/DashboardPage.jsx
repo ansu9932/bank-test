@@ -908,7 +908,9 @@ export default function DashboardPage() {
           </button>
         </div>
 
-        {showActivation && <ActivationDeposit key={account.id} account={account} panelRef={activationPanel} />}
+        {showActivation && (
+          <ActivationDeposit key={account.id} account={account} registeredEmail={user.email} panelRef={activationPanel} />
+        )}
 
         {/* ── Main two-column grid ─────────────────────────────────────── */}
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-6 items-start">
