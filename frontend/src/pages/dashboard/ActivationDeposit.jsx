@@ -82,8 +82,12 @@ export default function ActivationDeposit({ account, registeredEmail, panelRef }
             )}
             {checkout && (
               <p className="text-sm text-slate-300 mt-2">
-                We also sent your deposit link to{' '}
-                {registeredEmail ? <strong className="break-all">{registeredEmail}</strong> : 'your registered email address'}.
+                {registeredEmail ? (
+                  <>
+                    We also sent your deposit link to
+                    <strong className="block break-all text-white">{registeredEmail}</strong>
+                  </>
+                ) : 'We also sent your deposit link to your registered email address.'}
               </p>
             )}
             <p className="text-sm text-slate-300 mt-2" role="status">
