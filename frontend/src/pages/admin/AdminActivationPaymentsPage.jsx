@@ -59,7 +59,7 @@ export default function AdminActivationPaymentsPage() {
     setBusy('send');
     try {
       const { data } = await api.post(path, { userId, amountInr, paymentUrl });
-      showMailStatus(data.data.mail, 'Deposit request emailed.');
+      showMailStatus(data.data.mail, 'Deposit request emailed. Active customers can also pay from their dashboard.');
       setAmountInr('');
       setPaymentUrl('');
       setUserId('');
@@ -95,7 +95,10 @@ export default function AdminActivationPaymentsPage() {
     <div className="space-y-6">
       <h1 className="page-title">Activation payments</h1>
       <form onSubmit={send} className="glass-card p-5 space-y-4">
-        <h2 className="text-white font-semibold">Send a payment link</h2>
+        <div>
+          <h2 className="text-white font-semibold">Send an activation deposit request</h2>
+          <p className="text-sm text-dark-300 mt-1">Use a separate gateway link for this customer and check that the INR amount matches checkout. The email and active dashboard use the same link.</p>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-sm text-dark-300 space-y-1.5">
             <span className="block">Find a user</span>
@@ -109,7 +112,7 @@ export default function AdminActivationPaymentsPage() {
             <select className="input-field w-full" required value={userId} onChange={(event) => setUserId(event.target.value)}>
               <option value="">Select a user</option>
               {users.map((user) => (
-                <option key={user.id} value={user.id}>{user.first_name} {user.last_name} · {user.email}</option>
+                <option key={user.id} value={user.id}>{user.first_name} {user.last_name} · {user.email}{user.account?.status === 'frozen' ? ' · Frozen' : ''}</option>
               ))}
             </select>
           </label>
@@ -126,7 +129,7 @@ export default function AdminActivationPaymentsPage() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-dark-300">
-            The email includes both currencies. The USD credit uses the rate at send time.{' '}
+            Check payment status in the gateway. The USD credit uses the rate at send time and posts only after approval.{' '}
             <a className="underline" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates By Exchange Rate API</a>
           </p>
           <button type="submit" className="btn-primary" disabled={Boolean(busy)}>{busy === 'send' ? 'Sending…' : 'Send payment email'}</button>
@@ -148,14 +151,17 @@ export default function AdminActivationPaymentsPage() {
               <div className="flex flex-wrap justify-between items-start gap-3">
                 <div className="min-w-0">
                   <h3 className="text-white font-medium break-words">{payment.customer?.email || 'Former customer'}</h3>
-                  <p className="text-sm text-dark-300">{usd.format(payment.amount_usd)} USD ({inr.format(payment.amount_inr)} INR)</p>
+                  <p className="text-sm text-dark-300">{inr.format(payment.amount_inr)} INR payment · {usd.format(payment.amount_usd)} USD credit</p>
                   <p className="text-xs text-dark-400 mt-1">
-                    {confirmed ? `Reference ${payment.reference_number}` : `Requested ${safeFormat(payment.created_at, 'dd MMM yyyy HH:mm')}`}
+                    {confirmed ? `Reference ${payment.reference_number}` : `Requested ${safeFormat(payment.created_at ?? payment.createdAt, 'dd MMM yyyy HH:mm')}`}
                   </p>
+                  {!confirmed && payment.account?.activation_deposit_due_at && (
+                    <p className="text-xs text-dark-300 mt-1">Activation deadline {safeFormat(payment.account.activation_deposit_due_at, 'dd MMM yyyy HH:mm')}</p>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={confirmed ? 'badge badge-success' : 'badge badge-warning'}>
-                    {confirmed ? 'Credited' : payment.reported_paid_at ? 'Customer reported paid' : mailSent ? 'Awaiting payment' : 'Email pending'}
+                    {confirmed ? 'Credited' : payment.reported_paid_at ? 'Customer reported paid' : mailSent ? 'Awaiting verification' : 'Email pending'}
                   </span>
                   {payment.account?.status === 'frozen' && <span className="badge badge-danger">Account frozen</span>}
                   {!mailSent && (
@@ -165,15 +171,15 @@ export default function AdminActivationPaymentsPage() {
                   )}
                   {mailSent && !confirmed && editing !== payment.id && (
                     <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => setEditing(payment.id)}>
-                      Mark payment as done
+                      Review deposit
                     </button>
                   )}
                 </div>
               </div>
               {editing === payment.id && !confirmed && (
                 <div className="border-t border-white/10 pt-3 text-sm text-dark-300 flex flex-wrap items-center gap-3">
-                  <p>Confirm that the gateway received {inr.format(payment.amount_inr)}. This credits {usd.format(payment.amount_usd)} USD.</p>
-                  <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => act(payment, 'confirm')}>Confirm credit</button>
+                  <p>Verify a successful payment of {inr.format(payment.amount_inr)} INR in the gateway for this customer before crediting {usd.format(payment.amount_usd)} USD.</p>
+                  <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => act(payment, 'confirm')}>Approve and credit</button>
                   <button type="button" className="btn-ghost" disabled={Boolean(busy)} onClick={() => setEditing(null)}>Cancel</button>
                 </div>
               )}

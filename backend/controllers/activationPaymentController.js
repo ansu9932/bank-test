@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const { sequelize, Account, User, ActivationPayment, Transaction, Notification, AuditLog } = require('../models');
 const { quoteActivationDeposit } = require('../utils/currency');
+const { parsePaymentUrl } = require('../utils/activationPayment');
 const { generateReferenceNumber } = require('../utils/helpers');
 const { sendActivationPaymentRequest, sendActivationPaymentReceipt } = require('../services/emailService');
 const { success, badRequest, notFound, error } = require('../utils/apiResponse');
@@ -9,16 +10,6 @@ const logger = require('../utils/logger');
 const PAYMENT_CUSTOMER = { model: User, as: 'customer', attributes: ['id', 'first_name', 'last_name', 'email'] };
 const MAIL_LEASE_MS = 5 * 60 * 1000;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-
-function parsePaymentUrl(value) {
-  if (typeof value !== 'string' || value.length > 2048) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
-  } catch {
-    return null;
-  }
-}
 
 function readAmount(value) {
   if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(String(value))) return null;
@@ -167,7 +158,7 @@ exports.confirm = async (req, res) => {
       if (!payment) return null;
       const account = await Account.findByPk(payment.account_id, { transaction, lock: transaction.LOCK.UPDATE });
       const user = await User.findByPk(payment.user_id, { transaction });
-      if (!account || !user) return null;
+      if (!account || !user || account.user_id !== user.id) return null;
       if (payment.confirmed_at) return { payment, account, user, alreadyConfirmed: true };
       if (!payment.request_sent_at) return { message: 'Send the payment request email before confirming the deposit.' };
       if (account.activation_deposit_done || !['active', 'frozen'].includes(account.status) || account.currency !== 'USD') {

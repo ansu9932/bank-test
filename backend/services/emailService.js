@@ -485,16 +485,16 @@ const sendActivationPaymentRequest = async (email, name, payment) => {
   const html = baseTemplate(bodyShell(`
     ${heading('Your Activation Deposit')}
     ${para(`Dear ${hl(escapeHtml(name))},`)}
-    ${para(`Your requested deposit is <strong>${amount}</strong>. The checkout collects INR and your account will be credited in USD after we verify the payment.`)}
-    ${button('Open Payment Gateway', escapeHtml(payment.payment_url))}
-    ${para('Keep the gateway receipt for your records. Check your dashboard for your account status.')}
+    ${para(`Your activation deposit is <strong>${amount}</strong>. Pay in INR. We will credit your account in USD after an administrator verifies and approves the payment.`)}
+    ${button('Complete deposit', escapeHtml(payment.payment_url))}
+    ${para('This is the same request you see on your dashboard. Pay only once. Keep your receipt. We’ll email you when your account is credited.')}
     ${para('<a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>')}
   `));
   return sendEmail({
     to: email,
     subject: 'Alister Bank — Activation deposit request',
     html,
-    text: `Your requested activation deposit is ${amount}. Pay in INR via ${payment.payment_url}. We will credit the USD amount after verifying payment.`,
+    text: `Your activation deposit is ${amount}. Pay in INR using the same link as your dashboard:\n${payment.payment_url}\nPay only once. Keep your receipt. We will credit the USD amount after administrator approval.`,
   });
 };
 

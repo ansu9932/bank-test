@@ -1,12 +1,12 @@
 import { ALISTER_PLATFORM_CODE } from '../../config/brand';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSelector, useDispatch } from 'react-redux';
 import {
   RiSendPlaneLine,
   RiFileTextLine,
-  RiGroupLine,
+  RiSecurePaymentLine,
   RiArrowUpLine,
   RiArrowDownLine,
   RiExchangeLine,
@@ -23,7 +23,7 @@ import {
   RiShieldCheckLine,
 } from 'react-icons/ri';
 import { fetchTransactions } from '../../store/slices/transactionSlice';
-import api from '../../services/api';
+import ActivationDeposit from './ActivationDeposit';
 import { fetchAccount } from '../../store/slices/accountSlice';
 import { fetchNotifications, markAllRead } from '../../store/slices/notificationSlice';
 import { format, formatDistanceToNow, isValid } from 'date-fns';
@@ -275,17 +275,18 @@ const MODE_BADGE_TEXT = {
 // ─── Quick-action tile ────────────────────────────────────────────────────────
 // Container: solid dark bg-[#161622], crisp micro-border border-white/[0.04],
 // hover lifts the border to white/[0.1]. Icon badge: rounded-2xl bg-[#1c1c2d].
-function QuickAction({ to, icon: Icon, label, iconTextColor }) {
+function QuickAction({ to, onClick, icon: Icon, label, iconTextColor }) {
+  const Action = onClick ? 'button' : Link;
   return (
-    <Link
-      to={to}
+    <Action
+      {...(onClick ? { type: 'button', onClick } : { to })}
       className="bg-[#161622] border border-white/[0.04] hover:border-white/[0.1] rounded-2xl p-4 flex flex-col items-center gap-2.5 text-center transition cursor-pointer group"
     >
       <div className="w-11 h-11 rounded-2xl bg-[#1c1c2d] border border-white/[0.04] flex items-center justify-center group-hover:scale-105 transition-transform">
         <Icon className={`text-xl ${iconTextColor}`} />
       </div>
       <p className="text-slate-300 text-xs font-medium leading-tight">{label}</p>
-    </Link>
+    </Action>
   );
 }
 
@@ -782,79 +783,18 @@ function buildChartPoints(transactions) {
 
 
 // ─── Main page component ──────────────────────────────────────────────────────
-function ActivationDeadline({ account }) {
-  const end = account?.activation_deposit_due_at ? Date.parse(account.activation_deposit_due_at) : 0;
-  const dispatch = useDispatch();
-  const [reporting, setReporting] = useState(false);
-  const [reportStatus, setReportStatus] = useState('');
-  const [now, setNow] = useState(Date.now);
-  const pending = Boolean(end && !account?.activation_deposit_done && account?.status === 'active');
-  useEffect(() => {
-    if (!pending) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [pending, end]);
-
-  async function reportPayment() {
-    setReporting(true);
-    try {
-      const { data } = await api.post('/account/activation-payment/report');
-      setReportStatus(data.message);
-      dispatch(fetchAccount());
-    } catch (err) {
-      setReportStatus(err.response?.data?.message || 'Could not report your payment.');
-    } finally {
-      setReporting(false);
-    }
-  }
-
-  const payment = account?.activation_payment;
-  if ((!end && !payment) || (account.activation_deposit_done && account.status !== 'frozen')) return null;
-  const remaining = Math.max(0, Math.ceil((end - now) / 1000));
-  const days = Math.floor(remaining / 86400);
-  const hours = Math.floor(remaining / 3600) % 24;
-  const minutes = Math.floor(remaining / 60) % 60;
-  const seconds = remaining % 60;
-  const expired = Boolean(end && !remaining && !account.activation_deposit_done);
-  const frozen = account.status === 'frozen';
-  return (
-    <section className={`rounded-xl border p-4 ${expired || frozen ? 'border-red-500/30 bg-red-500/10' : 'border-amber-500/30 bg-amber-500/10'}`}>
-      <h2 className="text-white text-sm font-semibold">{frozen ? 'Account frozen' : expired ? 'Activation deadline passed' : 'Activation deposit due'}</h2>
-      <p className="text-sm text-slate-300 mt-1">
-        {expired || frozen
-          ? 'Contact support to request an account unlock.'
-          : end
-            ? 'Complete your activation deposit and allow time for confirmation. Your account will freeze if the deadline passes.'
-            : 'Check your email for your payment link.'}
-      </p>
-      {end > 0 && !expired && !frozen && (
-        <p className="activation-countdown mt-2 font-mono text-sm font-semibold tabular-nums text-amber-200" role="timer" aria-label="Time remaining">
-          {days}d {String(hours).padStart(2, '0')}h {String(minutes).padStart(2, '0')}m {String(seconds).padStart(2, '0')}s
-        </p>
-      )}
-      {payment && !expired && !frozen && (
-        <div className="mt-3">
-          {payment.reported_paid_at
-            ? <p className="text-sm text-slate-300">Payment reported. Verification is pending.</p>
-            : <button type="button" className="btn-ghost" disabled={reporting} onClick={reportPayment}>
-                {reporting ? 'Reporting…' : 'I’ve paid'}
-              </button>}
-        </div>
-      )}
-      {reportStatus && !payment?.reported_paid_at && <p role="status" className="text-sm text-slate-300 mt-2">{reportStatus}</p>}
-    </section>
-  );
-}
-
 export default function DashboardPage() {
   const dispatch = useDispatch();
 
   // ── Redux slices ─────────────────────────────────────────────────────────
-  const { account, loading: accountLoading }       = useSelector((s) => s.account);
+  const { account: loadedAccount, loading: accountLoading }       = useSelector((s) => s.account);
   const { transactions, loading: txLoading }       = useSelector((s) => s.transaction);
   const { user }                                   = useSelector((s) => s.auth);
   const { notifications, unreadCount }             = useSelector((s) => s.notification);
+
+  // Never display a previous session's checkout while the new account loads.
+  const account = user?.id && loadedAccount?.user_id === user.id ? loadedAccount : null;
+  const activationPanel = useRef(null);
 
   // ── Initial data fetch ───────────────────────────────────────────────────
   useEffect(() => {
@@ -864,7 +804,9 @@ export default function DashboardPage() {
   }, [dispatch]);
 
   const activationDueAt = account?.activation_deposit_due_at;
-  const checkingActivation = account?.status === 'active' && !account?.activation_deposit_done && Boolean(activationDueAt);
+  const showActivation = Boolean(activationDueAt || account?.activation_payment)
+    && (!account.activation_deposit_done || account.status === 'frozen');
+  const checkingActivation = showActivation && account.status === 'active';
   useEffect(() => {
     if (!checkingActivation) return;
     async function refreshActivation() {
@@ -876,10 +818,12 @@ export default function DashboardPage() {
       }
     }
     const poll = setInterval(refreshActivation, 30000);
-    const deadline = setTimeout(refreshActivation, Math.max(0, Date.parse(activationDueAt) - Date.now()));
+    const deadline = activationDueAt && setTimeout(refreshActivation, Math.max(0, Date.parse(activationDueAt) - Date.now()));
+    window.addEventListener('focus', refreshActivation);
     return () => {
       clearInterval(poll);
       clearTimeout(deadline);
+      window.removeEventListener('focus', refreshActivation);
     };
   }, [activationDueAt, checkingActivation, dispatch]);
 
@@ -964,7 +908,7 @@ export default function DashboardPage() {
           </button>
         </div>
 
-        <ActivationDeadline account={account} />
+        {showActivation && <ActivationDeposit key={account.id} account={account} panelRef={activationPanel} />}
 
         {/* ── Main two-column grid ─────────────────────────────────────── */}
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-6 items-start">
@@ -1042,8 +986,12 @@ export default function DashboardPage() {
                   iconTextColor="text-purple-400"
                 />
                 <QuickAction
-                  to="/dashboard/beneficiaries"
-                  icon={RiGroupLine}
+                  to="/dashboard/deposit"
+                  onClick={showActivation ? () => {
+                    activationPanel.current?.focus();
+                    activationPanel.current?.scrollIntoView({ block: 'center' });
+                  } : undefined}
+                  icon={RiSecurePaymentLine}
                   label="Deposit"
                   iconTextColor="text-emerald-400"
                 />

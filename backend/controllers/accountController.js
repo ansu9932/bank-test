@@ -14,6 +14,7 @@ const {
 const { createAuditLog } = require('../middleware/auditLogger');
 const { success, error, badRequest, notFound, created, linkError } = require('../utils/apiResponse');
 const { scheduleAccountSetup } = require('../jobs/kycWorkflow');
+const { parsePaymentUrl } = require('../utils/activationPayment');
 const logger = require('../utils/logger');
 const { openingFiles, removeOpeningFiles, saveOpeningDocuments } = require('../utils/accountOpeningDocuments');
 const {
@@ -416,12 +417,19 @@ exports.getAccountDetails = async (req, res) => {
     const accountData = account.toJSON();
     accountData.remaining_limit_today = Math.max(dailyLimit - usedToday, 0);
 
-    if (account.status === 'active' && !account.activation_deposit_done) {
+    if (canShowActivation(req.user, account)) {
       const request = await ActivationPayment.findOne({
-        where: { account_id: account.id, request_sent_at: { [Op.ne]: null }, confirmed_at: null },
-        attributes: ['reported_paid_at'],
+        where: pendingActivation(req.user.id, account.id),
+        attributes: ['amount_inr', 'amount_usd', 'payment_url', 'reported_paid_at'],
       });
-      if (request) accountData.activation_payment = request;
+      if (request) {
+        accountData.activation_payment = {
+          amount_inr: request.amount_inr,
+          amount_usd: request.amount_usd,
+          reported_paid_at: request.reported_paid_at,
+          payment_url: request.reported_paid_at ? null : parsePaymentUrl(request.payment_url),
+        };
+      }
     }
 
     return success(res, { account: accountData });
@@ -430,19 +438,27 @@ exports.getAccountDetails = async (req, res) => {
   }
 };
 
+function canShowActivation(user, account) {
+  return user.account_status === 'active' && user.setup_completed && user.kyc_status === 'approved'
+    && account?.status === 'active' && account.currency === 'USD' && !account.activation_deposit_done
+    && (!account.activation_deposit_due_at || new Date(account.activation_deposit_due_at).getTime() > Date.now());
+}
+
+function pendingActivation(userId, accountId) {
+  return { user_id: userId, account_id: accountId, request_sent_at: { [Op.ne]: null }, confirmed_at: null };
+}
+
 exports.reportActivationPayment = async (req, res) => {
   try {
+    const account = await Account.findOne({ where: { user_id: req.user.id } });
+    if (!canShowActivation(req.user, account)) return badRequest(res, 'No pending activation payment to report.');
+    const where = pendingActivation(req.user.id, account.id);
     const [changed] = await ActivationPayment.update({ reported_paid_at: new Date() }, {
-      where: {
-        user_id: req.user.id,
-        request_sent_at: { [Op.ne]: null },
-        reported_paid_at: null,
-        confirmed_at: null,
-      },
+      where: { ...where, reported_paid_at: null },
     });
     if (!changed) {
       const reported = await ActivationPayment.findOne({
-        where: { user_id: req.user.id, reported_paid_at: { [Op.ne]: null } }, attributes: ['id'],
+        where: { ...where, reported_paid_at: { [Op.ne]: null } }, attributes: ['id'],
       });
       if (!reported) return badRequest(res, 'No pending activation payment to report.');
     }
